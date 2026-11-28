@@ -47,6 +47,10 @@ T_ACC_NAMES = [
     "bonus_move", "sum_fd_vs_analytic", "blocks_chained", "pen_move",
     # cruise-speed check: passes at >= 90% of the block's peak speed; x = commanded speed, y = head speed along the path
     "cr_n", "cr_x", "cr_y", "cr_xx", "cr_xy", "cr_yy",
+    # where the sideways head velocity comes from, at passes (same window as the head velocity): the tool origin's
+    # translation vs the tool's rotation (omega x r), the tool's angular speed, and whether the sideways velocity
+    # points back toward the path (cosine with the direction from the head to the path; lateral offset > 2 mm only)
+    "sum_vperp_trans", "sum_vperp_rot", "sum_angspeed", "sum_toward_path", "n_toward_path",
 ]
 DIAG_WINDOWS = (1, 3, 5)  # head-velocity windows compared at every pass (diagnostics only)
 for _w in DIAG_WINDOWS:
@@ -151,6 +155,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         H = max(self.traj_vel_window, max(DIAG_WINDOWS)) + 1
         self._head_hist = torch.zeros(n, H, 3, device=dev)
         self._head_hist_n = torch.zeros(n, dtype=torch.long, device=dev)
+        self._obj_hist = torch.zeros(n, H, 3, device=dev)  # tool origin positions, same steps as _head_hist
         self.head_vel_1step = torch.zeros(n, 3, device=dev)
         # cruise-speed sums, pooled over stats windows until there are enough passes for a regression
         self._cr_pool = [0.0] * 6
@@ -168,6 +173,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         if not self._traj_ready():
             return out
         self.head_vel_1step = self.head_vel
+        self._obj_hist, _ = push_head_history(self._obj_hist, self._head_hist_n, self.object_pos)
         self._head_hist, self._head_hist_n = push_head_history(self._head_hist, self._head_hist_n, self.head_pos)
         self.head_vel = windowed_velocity(self._head_hist, self._head_hist_n, self.traj_vel_window, self.control_dt,
                                           self.head_vel_analytic)
@@ -485,6 +491,26 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         cr = (pf * (x >= 0.9 * self.traj_peak).float() * (self.traj_peak > self.traj_v_floor).float())
         vals = torch.cat([vals, torch.stack([cr.sum(), (cr * x).sum(), (cr * y).sum(), (cr * x * x).sum(),
                                              (cr * x * y).sum(), (cr * y * y).sum()])])
+        # sideways head velocity: translation of the tool origin vs rotation of the tool (they add up exactly)
+        tan = self.traj_tan[rows, self.traj_idx]
+        ref = goal_speed.clamp(min=self.traj_v_floor)
+        v_tr = windowed_velocity(self._obj_hist, self._head_hist_n, self.traj_vel_window, self.control_dt,
+                                 self.object_linvel)
+        v_rot = self.head_vel - v_tr
+
+        def perp(v):
+            return v - (v * tan).sum(-1, keepdim=True) * tan
+
+        rel = self.head_pos - self.traj_head[rows, self.traj_idx]
+        lat = perp(rel)
+        vp = perp(self.head_vel)
+        lat_n = lat.norm(dim=-1)
+        toward = -(vp * lat).sum(-1) / (vp.norm(dim=-1) * lat_n).clamp(min=1e-9)
+        mt = pf * (lat_n > 0.002).float()
+        vals = torch.cat([vals, torch.stack([
+            (perp(v_tr).norm(dim=-1) / ref * pf).sum(), (perp(v_rot).norm(dim=-1) / ref * pf).sum(),
+            (self.object_angvel.norm(dim=-1) * pf).sum(), (toward * mt).sum(), mt.sum(),
+        ])])
         # the same passes judged with other velocity windows (diagnostics: how much of the error is jitter)
         diag = []
         for w in DIAG_WINDOWS:
@@ -543,6 +569,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                     self._cr_last = (slope, corr, self._cr_pool[0])
                 self._cr_pool = [0.0] * 6
             st["traj/cruise_speed_slope"], st["traj/cruise_speed_corr"], st["traj/cruise_passes"] = self._cr_last
+            st["traj/v_perp_trans_rel"] = g["sum_vperp_trans"] / n_pass
+            st["traj/v_perp_rot_rel"] = g["sum_vperp_rot"] / n_pass
+            st["traj/ang_speed_at_pass"] = g["sum_angspeed"] / n_pass
+            st["traj/v_perp_toward_path_cos"] = g["sum_toward_path"] / max(g["n_toward_path"], 1.0)
             for w in DIAG_WINDOWS:
                 nw = max(g[f"n_w{w}"], 1.0)
                 st[f"traj/dv_rel_w{w}"] = g[f"sum_dv_w{w}"] / nw
@@ -577,6 +607,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                     + "/".join(f"{st[f'traj/v_perp_rel_w{w}']:.2f}" for w in DIAG_WINDOWS) + " |dv| "
                     + "/".join(f"{st[f'traj/dv_rel_w{w}']:.2f}" for w in DIAG_WINDOWS)
                     + f" | cruise speed slope {st['traj/cruise_speed_slope']:.2f} corr "
-                    f"{st['traj/cruise_speed_corr']:.2f} (n {st['traj/cruise_passes']:.0f})"
+                    f"{st['traj/cruise_speed_corr']:.2f} (n {st['traj/cruise_passes']:.0f}) | v_perp trans/rot "
+                    f"{st['traj/v_perp_trans_rel']:.2f}/{st['traj/v_perp_rot_rel']:.2f} omega "
+                    f"{st['traj/ang_speed_at_pass']:.2f} rad/s toward-path {st['traj/v_perp_toward_path_cos']:.2f}"
                 )
         self.extras.update(self._vel_stats)
