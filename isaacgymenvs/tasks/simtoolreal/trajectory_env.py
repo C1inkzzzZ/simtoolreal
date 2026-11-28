@@ -20,6 +20,7 @@ velWindow control steps (v3's one-step difference was dominated by millimetre ji
 pays); and goal_preview shows the waypoints previewOffsets ahead in addition to goal_lookahead.
 """
 
+import math
 from typing import Tuple
 
 # isort: off
@@ -151,6 +152,9 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self._head_hist = torch.zeros(n, H, 3, device=dev)
         self._head_hist_n = torch.zeros(n, dtype=torch.long, device=dev)
         self.head_vel_1step = torch.zeros(n, 3, device=dev)
+        # cruise-speed sums, pooled over stats windows until there are enough passes for a regression
+        self._cr_pool = [0.0] * 6
+        self._cr_last = (0.0, 0.0, 0.0)  # slope, corr, passes (0 passes: not measured yet)
         print(f"[trajectory] motion block prob {self.traj_motion_prob}, level {self._traj_curriculum.level:.2f}, "
               f"k_max {K}, enabled {self.vel_enabled}, velocity window {self.traj_vel_window} steps, dense velocity "
               f"penalty {self.traj_dense_pen} (cap {self.traj_dense_cap}), preview offsets {self.traj_preview}")
@@ -530,16 +534,21 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                 "bonus/hold_per_step": g["bonus_hold"] / max(g["steps_hold"], 1.0),
                 "bonus/move_per_pass": g["bonus_move"] / n_pass,
             }
-            slope, corr = regression_stats(g["cr_n"], g["cr_x"], g["cr_y"], g["cr_xx"], g["cr_xy"], g["cr_yy"])
-            st["traj/cruise_speed_slope"] = slope
-            st["traj/cruise_speed_corr"] = corr
-            st["traj/cruise_passes"] = g["cr_n"]
+            # A 16-step window has too few cruise passes for a regression: pool them, and publish once there are
+            # at least 300 (the logged value is the latest such estimate; NaN is never logged)
+            self._cr_pool = [a + g[k] for a, k in zip(self._cr_pool, ("cr_n", "cr_x", "cr_y", "cr_xx", "cr_xy", "cr_yy"))]
+            if self._cr_pool[0] >= 300:
+                slope, corr = regression_stats(*self._cr_pool)
+                if math.isfinite(slope) and math.isfinite(corr):
+                    self._cr_last = (slope, corr, self._cr_pool[0])
+                self._cr_pool = [0.0] * 6
+            st["traj/cruise_speed_slope"], st["traj/cruise_speed_corr"], st["traj/cruise_passes"] = self._cr_last
             for w in DIAG_WINDOWS:
                 nw = max(g[f"n_w{w}"], 1.0)
                 st[f"traj/dv_rel_w{w}"] = g[f"sum_dv_w{w}"] / nw
                 st[f"traj/v_perp_rel_w{w}"] = g[f"sum_vperp_w{w}"] / nw
                 st[f"traj/v_par_rel_w{w}"] = g[f"sum_vpar_w{w}"] / nw
-            self._vel_stats = st
+            self._vel_stats = {k: v for k, v in st.items() if math.isfinite(v)}  # TensorBoard warns on NaN / inf
             self._tacc.zero_()
 
             b = self._tblock.cpu().tolist()
