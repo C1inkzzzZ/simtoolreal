@@ -8,7 +8,7 @@ schedule, epoch 0), which is what fine-tuning needs.
 --task velocity    SimToolRealVelocity: pose + velocity goals (finetune_velocity/velocity.yaml, README sections 3-13).
                    Adds the goal_velocity obs (policy + critic) and velocity_phase (critic).
 --task trajectory  SimToolRealTrajectory: smooth trajectory goals (finetune_velocity/trajectory.yaml, README section 14).
-                   Additionally goal_lookahead (policy + critic) and traj_progress (critic).
+                   Additionally goal_lookahead and goal_preview (policy + critic) and traj_progress (critic).
 Both widen the checkpoint with zero weights for whatever obs terms it lacks (expand_checkpoint.py; cached next to the
 source checkpoint, so it works from the released model or from a velocity fine-tune), and by default train only the
 critic for the first --critic-warmup epochs.
@@ -43,13 +43,14 @@ import expand_checkpoint  # noqa: E402
 NUM_SAPG_BLOCKS = 6  # fixed by the checkpoint
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE_OBS, BASE_STATE = 140, 162  # released obsList / stateList
-EXTRA_SIZES = {"goal_velocity": 9, "velocity_phase": 2, "goal_lookahead": 15, "traj_progress": 1}
+EXTRA_SIZES = {"goal_velocity": 9, "velocity_phase": 2, "goal_lookahead": 15, "traj_progress": 1,
+               "goal_preview": 0}  # goal_preview: 15 per entry of trajectory.previewOffsets (set in configure_task)
 # extra terms appended (in this order) to the released obsList / stateList
 TASKS = {
     "velocity": dict(name="SimToolRealVelocity", obs=["goal_velocity"],
                      state=["goal_velocity", "velocity_phase"]),
-    "trajectory": dict(name="SimToolRealTrajectory", obs=["goal_velocity", "goal_lookahead"],
-                       state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress"]),
+    "trajectory": dict(name="SimToolRealTrajectory", obs=["goal_velocity", "goal_lookahead", "goal_preview"],
+                       state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress", "goal_preview"]),
 }
 
 
@@ -105,8 +106,10 @@ def configure_task(cfg, task: str):
     t = TASKS[task]
     env = cfg.task.env
     env.velocity = OmegaConf.load(os.path.join(HERE, "velocity.yaml"))
+    sizes = dict(EXTRA_SIZES)
     if task == "trajectory":
         env.trajectory = OmegaConf.load(os.path.join(HERE, "trajectory.yaml"))
+        sizes["goal_preview"] = EXTRA_SIZES["goal_lookahead"] * len(env.trajectory.get("previewOffsets", []) or [])
     cfg.task.name = t["name"]
     cfg.task_name = t["name"]
     obs = list(env.obsList)
@@ -117,7 +120,7 @@ def configure_task(cfg, task: str):
     # The released config starts the tolerance curriculum at 0.075; the checkpoint was trained down to 0.01 but that
     # value lives in the env state, which weights-only loading does not restore.
     env.successTolerance = 0.01
-    return (BASE_OBS + sum(EXTRA_SIZES[k] for k in t["obs"]), BASE_STATE + sum(EXTRA_SIZES[k] for k in t["state"]))
+    return (BASE_OBS + sum(sizes[k] for k in t["obs"]), BASE_STATE + sum(sizes[k] for k in t["state"]))
 
 
 def install_load_and_warmup_patches(load_mode: str, warmup_epochs: int, base_lr: float):

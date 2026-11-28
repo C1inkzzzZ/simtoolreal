@@ -224,6 +224,23 @@ def test_expand_from_velocity_finetune_sizes():
     assert torch.allclose(_critic_out(new[0]["assymetric_vf_nets"], state_new, block), c_old, atol=1e-5)
 
 
+def test_expand_from_trajectory_v3_sizes():
+    """Widening the v3 checkpoint (164 / 189 inputs) for v3.1's goal_preview (+30 / +30) is exact too."""
+    ckpt = _fake_checkpoint(obs=164, state=189)
+    new, _ = ec.expand_checkpoint(ckpt, 30, 30)
+    ec.verify(ckpt[0], new[0], 30, 30)
+    g = torch.Generator().manual_seed(6)
+    obs = torch.randn(8, 164, generator=g)
+    state = torch.randn(8, 189, generator=g)
+    block = torch.randint(0, 6, (8,), generator=g)
+    a_old = _actor_out(ckpt[0]["model"], obs, block)
+    c_old = _critic_out(ckpt[0]["assymetric_vf_nets"], state, block)
+    obs_new = torch.cat([obs, torch.randn(8, 30, generator=g)], dim=-1)
+    state_new = torch.cat([state, torch.randn(8, 30, generator=g)], dim=-1)
+    assert torch.allclose(_actor_out(new[0]["model"], obs_new, block), a_old, atol=1e-5)
+    assert torch.allclose(_critic_out(new[0]["assymetric_vf_nets"], state_new, block), c_old, atol=1e-5)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

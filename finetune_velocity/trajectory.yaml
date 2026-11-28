@@ -9,6 +9,13 @@ reachDist: 0.015            # m, keypoint distance that advances a moving waypoi
 chainProb: 0.75             # after an end stop, start the next block right there (no new set pose); smoke 2: 0.5 gave
                             # only 16-19% moving steps at level 0
 
+
+# v3.1 (README section 20)
+velWindow: 3                # control steps (1/60 s each) over which the head velocity is averaged for reward, success
+                            # and observation; v3 used 1, and its velocity error was dominated by jitter
+denseVelPenalty: 10.0       # every moving step pays -denseVelPenalty * min(|v - v_g| / max(|v_g|, vFloor), denseVelCap)
+denseVelCap: 1.5
+previewOffsets: [3, 7]      # goal_preview: waypoints 3 and 7 ahead of the current one (goal_lookahead is 1 ahead)
 # sampler constants (trajectory_goals.TrajParams)
 aMax: 3.0                   # m/s^2 along the path
 spacing: 0.03               # m between waypoints

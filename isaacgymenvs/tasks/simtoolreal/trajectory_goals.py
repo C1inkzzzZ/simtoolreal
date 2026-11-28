@@ -348,3 +348,31 @@ def waypoint_pass(kp_dist: Tensor, head_pos: Tensor, head_vel: Tensor, wp_head: 
     return dict(reached=reached, crossed=crossed, passed=passed, abandon=abandon, q_pos=q_pos, q_v=q_v,
                 success=success, lateral=lateral, along=along, dv_rel=dv / speed_ref,
                 v_par_rel=v_par / speed_ref, v_perp_rel=v_perp / speed_ref)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Head velocity over a short window (v3.1). v3's one-step finite difference (1/60 s) turned millimetre jitter of the
+# held tool into velocity errors of about half the goal speed (fd_vs_analytic 0.48, v_perp 0.52 at 1.2 cm lateral
+# offset), see README section 20.
+# ----------------------------------------------------------------------------------------------------------------------
+def push_head_history(hist: Tensor, hist_n: Tensor, pos: Tensor) -> Tuple[Tensor, Tensor]:
+    """hist (N, H, 3): hist[:, j] is the head position j control steps ago. hist_n (N,): valid entries (0 after a
+    reset). Returns the history with `pos` as the newest entry."""
+    hist = torch.cat([pos.unsqueeze(1), hist[:, :-1]], dim=1)
+    return hist, (hist_n + 1).clamp(max=hist.shape[1])
+
+
+def windowed_velocity(hist: Tensor, hist_n: Tensor, k: int, dt: float, fallback: Tensor) -> Tensor:
+    """Average head velocity over the last k control steps: (p_t - p_{t-k}) / (k dt). Right after a reset, the window
+    shrinks to the steps available; with none (hist_n <= 1), `fallback` (the analytic estimate) is used."""
+    k_eff = (hist_n - 1).clamp(min=0, max=k)
+    rows = torch.arange(hist.shape[0], device=hist.device)
+    v = (hist[rows, 0] - hist[rows, k_eff]) / (k_eff.clamp(min=1).float().unsqueeze(-1) * dt)
+    return torch.where((k_eff > 0).unsqueeze(-1), v, fallback)
+
+
+def preview_indices(next_idx: Tensor, n_wp: Tensor, offsets) -> Tensor:
+    """Waypoint indices to preview, (N, len(offsets)). next_idx is the lookahead waypoint (offset 1); offset o is
+    o - 1 waypoints after it, clamped to the block's end stop (which has zero velocity)."""
+    idx = torch.stack([next_idx + (int(o) - 1) for o in offsets], dim=-1)
+    return torch.minimum(idx, (n_wp - 1).unsqueeze(-1))

@@ -163,6 +163,40 @@ def test_waypoint_pass():
     assert abs(out2["dv_rel"][0].item() - 0.01 / 0.1) < 1e-5
 
 
+def test_windowed_velocity():
+    dt = 1.0 / 60
+    n, H = 3, 6
+    hist = torch.zeros(n, H, 3)
+    hist_n = torch.zeros(n, dtype=torch.long)
+    fallback = torch.full((n, 3), 7.0)
+    # straight motion at 0.3 m/s along x with +-1 mm jitter in y every other step
+    for t in range(8):
+        jit = 0.001 if t % 2 else -0.001
+        pos = torch.tensor([[0.3 * t * dt, jit, 0.0]]).expand(n, 3).clone()
+        hist, hist_n = tg.push_head_history(hist, hist_n, pos)
+    assert hist_n.tolist() == [H] * n
+    v1 = tg.windowed_velocity(hist, hist_n, 1, dt, fallback)
+    v3 = tg.windowed_velocity(hist, hist_n, 3, dt, fallback)
+    v4 = tg.windowed_velocity(hist, hist_n, 4, dt, fallback)
+    assert abs(v1[0, 0].item() - 0.3) < 1e-5 and abs(v3[0, 0].item() - 0.3) < 1e-5
+    assert abs(abs(v1[0, 1].item()) - 0.12) < 1e-5  # 2 mm per step -> 0.12 m/s sideways, 40% of the speed
+    assert abs(abs(v3[0, 1].item()) - 0.04) < 1e-5  # the same jitter over 3 steps: a third
+    assert abs(v4[0, 1].item()) < 1e-6  # an even window cancels this alternating jitter
+    # after a reset: no history -> fallback; then the window grows with the steps available
+    hist_n[1] = 0
+    hist_n[2] = 2
+    v = tg.windowed_velocity(hist, hist_n, 3, dt, fallback)
+    assert (v[1] == 7.0).all()
+    assert abs(v[2, 0].item() - 0.3) < 1e-5 and abs(v[2, 1].item() - v1[2, 1].item()) < 1e-6  # one-step window
+
+
+def test_preview_indices():
+    nxt = torch.tensor([1, 5, 9, 0])
+    n_wp = torch.tensor([20, 10, 10, 4])
+    idx = tg.preview_indices(nxt, n_wp, [3, 7])
+    assert idx.tolist() == [[3, 7], [7, 9], [9, 9], [2, 3]]
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:
