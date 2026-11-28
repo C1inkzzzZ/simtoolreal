@@ -1219,3 +1219,33 @@ sbatch --export=ALL,NAME=18_traj31_pilot,CKPT=runs/40_traj_v1/nn/last_40_traj_v1
   the margin is smaller; watch the abandon rate.
 - The pilot was restarted (`19_traj31_pilot`) after a logging fix: the cruise regression from a single 16-step window
   was often undefined, and TensorBoard printed a warning for every NaN. It now pools passes until there are 300.
+
+**Pilot 24319098 (`20_traj31_pilot`), first 1200 steps (~75 epochs), and the changes it led to.**
+
+| step | level | arm | wp succ | v_par | v_perp (trans / rot) | omega at pass | toward-path | cruise slope (corr) |
+|---|---|---|---|---|---|---|---|---|
+| 400 | 0.00 | ×1.50 | 0.53 | 1.14 | 0.44 (0.32 / 0.30) | 1.83 rad/s | −0.09 | 0.28 (0.14) |
+| 800 | 0.05 | ×1.73 | 0.54 | 1.21 | 0.44 (0.35 / 0.27) | 1.62 rad/s | −0.06 | 0.30 (0.17) |
+| 1200 | 0.10 | ×1.95 | 0.40 | 1.38 | 0.60 (0.42 / 0.43) | 1.78 rad/s | −0.23 | 0.33 (0.16) |
+
+(The single-window slope of −0.01 in the earlier pilot was noise; pooled over 350+ passes, the starting policy's
+cruise slope is ~0.3 with a weak correlation of ~0.15.)
+
+1. **The arm-speed multiplier was a moving target.** It scales the policy's actions, and it rose with the level
+   (×1.5 → 1.73 → 1.95), so each level step made the same actions ~15% faster. v_par rose with it (1.14 → 1.21 →
+   1.38), and v3's "rushing" (1.0 → 1.23 as its arm went ×1.5 → 1.73) was largely this too. Now constant at ×1.725,
+   the value v3 trained at. Whether that is fast enough for the top speeds (0.6 m/s) has to be checked when the
+   curriculum gets there: the head / goal speed ratio on fast cruise passes will show saturation.
+2. **The curriculum moved up before anything was learned.** With epsV 0.6 at level 0 (and the smoother windowed
+   velocity), the untrained policy already passed 53% of waypoints, so the level rose twice in ~50 epochs. epsV now
+   starts at 0.45, so the level rises only once velocity tracking improves.
+3. **Half of the sideways velocity is the tool turning.** The tool turns at ~1.8 rad/s while passing waypoints of
+   level-0 blocks, which ask for no rotation at all; trans and rot contribute about equally to v_perp. toward-path is
+   ~0 or negative, so this is not a correction back to the path. Added: the goal angular velocity of each waypoint
+   (from consecutive waypoint orientations and speeds, `waypoint_angular_velocity`) and a per-step penalty
+   `−denseOmegaPenalty · min(|ω − ω_g| · omegaLever / max(|v_g|, 0.1), 1.5)`, with denseOmegaPenalty 3 and omegaLever
+   0.1 m (so 1 rad/s of error counts like 0.1 m/s of head velocity error).
+4. The linear velocity penalty goes from 10 to 6, so that both penalties together stay well below the pass bonuses
+   (at the pilot's starting errors: about −4.2 − 2.7 ≈ −7 per moving step against ~+12; ~60 vs ~100 per waypoint, so
+   abandoning a block still never pays). Rushing by 20% still does not pay: −1.2 per step from the penalty plus ~−2.3
+   from the lower q_v, against +2.4 from more passes.

@@ -393,3 +393,28 @@ def regression_stats(n: float, sx: float, sy: float, sxx: float, sxy: float, syy
     slope = cxy / vx
     corr = cxy / math.sqrt(vx * vy) if vy > 1e-12 else float("nan")
     return slope, corr
+
+
+def waypoint_angular_velocity(wp_quat: Tensor, wp_vel: Tensor, wp_s: Tensor, n_wp: Tensor,
+                              v_min: float = 0.02) -> Tensor:
+    """Goal angular velocity (world frame, rad/s) while approaching each waypoint, (N, K, 3).
+
+    Waypoint k is approached from k - 1, so omega_k = rotvec(q_k * q_{k-1}^-1) / dt_k with
+    dt_k = (s_k - s_{k-1}) / max((|v_{k-1}| + |v_k|) / 2, v_min); waypoint 0 takes the segment 0 -> 1. Entries past the
+    end stop are 0. (v3.1 pilot: the tool turned at ~1.8 rad/s on blocks that ask for none.)
+    """
+    q0, q1 = wp_quat[:, :-1], wp_quat[:, 1:]
+    conj = q0 * torch.tensor([-1.0, -1.0, -1.0, 1.0], device=wp_quat.device)
+    dq = quat_mul_xyzw(q1, conj)
+    dq = torch.where(dq[..., 3:4] < 0, -dq, dq)  # shortest rotation
+    xyz = dq[..., :3]
+    sin_half = xyz.norm(dim=-1)
+    angle = 2.0 * torch.atan2(sin_half, dq[..., 3])
+    rotvec = xyz * (angle / sin_half.clamp(min=1e-9)).unsqueeze(-1)
+    speed = wp_vel.norm(dim=-1)
+    v_avg = (0.5 * (speed[:, :-1] + speed[:, 1:])).clamp(min=v_min)
+    dt = (wp_s[:, 1:] - wp_s[:, :-1]).clamp(min=1e-6) / v_avg
+    seg = rotvec / dt.unsqueeze(-1)  # segment k -> k + 1, (N, K - 1, 3)
+    omega = torch.cat([seg[:, :1], seg], dim=1)  # waypoint 0: segment 0 -> 1; waypoint k >= 1: segment k - 1 -> k
+    k = torch.arange(wp_quat.shape[1], device=wp_quat.device).unsqueeze(0)
+    return omega * (k < n_wp.unsqueeze(1)).unsqueeze(-1).float()

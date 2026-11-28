@@ -209,6 +209,21 @@ def test_regression_stats():
     assert math.isnan(tg.regression_stats(*sums(xs)[:1], 0.6, 0.6, 0.09, 0.09, 0.09)[0])  # one sample
 
 
+def test_waypoint_angular_velocity():
+    K = 6
+    theta = 0.1 * torch.arange(K, dtype=torch.float32)
+    axis = torch.tensor([[0.0, 0.0, 1.0]]).expand(K, 3)
+    q = vg.quat_from_axis_angle_xyzw(axis, theta).unsqueeze(0)  # (1, K, 4): 0.1 rad about z per waypoint
+    s = (0.03 * torch.arange(K, dtype=torch.float32)).unsqueeze(0)
+    v = torch.tensor([[0.3, 0.0, 0.0]]).expand(K, 3).unsqueeze(0).clone()  # 0.03 m at 0.3 m/s: 0.1 s per segment
+    w = tg.waypoint_angular_velocity(q, v, s, torch.tensor([5]))
+    assert torch.allclose(w[0, :5, 2], torch.ones(5), atol=1e-4), w[0, :, 2]  # 1 rad/s about +z
+    assert w[0, :5, :2].abs().max() < 1e-5
+    assert (w[0, 5] == 0).all()  # past the end stop
+    w_rev = tg.waypoint_angular_velocity(vg.quat_from_axis_angle_xyzw(axis, -theta).unsqueeze(0), v, s, torch.tensor([6]))
+    assert torch.allclose(w_rev[0, :, 2], -torch.ones(6), atol=1e-4)  # turning the other way
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:

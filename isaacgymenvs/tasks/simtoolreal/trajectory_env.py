@@ -31,8 +31,8 @@ from torch import Tensor
 
 from isaacgymenvs.tasks.simtoolreal.env import SimToolReal
 from isaacgymenvs.tasks.simtoolreal.trajectory_goals import (
-    PassParams, TrajParams, preview_indices, push_head_history, regression_stats, sample_motion_chunks, waypoint_pass,
-    windowed_velocity,
+    PassParams, TrajParams, preview_indices, push_head_history, regression_stats, sample_motion_chunks,
+    waypoint_angular_velocity, waypoint_pass, windowed_velocity,
 )
 from isaacgymenvs.tasks.simtoolreal.velocity_env import STATIC, STRIKE, SimToolRealVelocity
 from isaacgymenvs.tasks.simtoolreal.velocity_goals import VelocityCurriculum, lerp, quat_rotate_xyzw
@@ -51,6 +51,7 @@ T_ACC_NAMES = [
     # translation vs the tool's rotation (omega x r), the tool's angular speed, and whether the sideways velocity
     # points back toward the path (cosine with the direction from the head to the path; lateral offset > 2 mm only)
     "sum_vperp_trans", "sum_vperp_rot", "sum_angspeed", "sum_toward_path", "n_toward_path",
+    "pen_omega", "sum_domega",  # angular-velocity penalty (sum over moving steps), |omega - omega_g| at passes
 ]
 DIAG_WINDOWS = (1, 3, 5)  # head-velocity windows compared at every pass (diagnostics only)
 for _w in DIAG_WINDOWS:
@@ -72,6 +73,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.traj_dense_pen = float(tcfg.get("denseVelPenalty", 0.0))
         self.traj_dense_cap = float(tcfg.get("denseVelCap", 1.5))
         self.traj_preview = [int(o) for o in tcfg.get("previewOffsets", [])]
+        # angular velocity: each moving step pays -denseOmegaPenalty * min(|omega - omega_g| * omegaLever / speed_ref,
+        # denseVelCap), omega_g from the waypoint orientations (0 on blocks without rotation)
+        self.traj_omega_pen = float(tcfg.get("denseOmegaPenalty", 0.0))
+        self.traj_omega_lever = float(tcfg.get("omegaLever", 0.1))
         self.traj_ranges = {
             "v_max": tcfg.get("vMax", [0.35, 0.6]),
             "bend_deg": tcfg.get("bendDeg", [0.0, 90.0]),
@@ -149,6 +154,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.traj_n = torch.ones(n, dtype=torch.long, device=dev)
         self.traj_idx = torch.zeros(n, dtype=torch.long, device=dev)
         self.traj_peak = torch.zeros(n, device=dev)  # commanded peak speed of the current block
+        self.traj_omega = torch.zeros(n, K, 3, device=dev)  # goal angular velocity while approaching each waypoint
         self.abandon_flag = torch.zeros(n, dtype=torch.bool, device=dev)
         self._tacc = torch.zeros(len(T_ACC_NAMES), device=dev)
         self._tblock = torch.zeros(4, device=dev)  # pass_success, pass_total (+abandons), static_success, static_total
@@ -280,6 +286,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.traj_n[ok] = out["n_wp"][feas]
         self.traj_idx[ok] = 0
         self.traj_peak[ok] = out["wp_vel"][feas].norm(dim=-1).max(dim=1).values
+        self.traj_omega[ok] = waypoint_angular_velocity(out["wp_quat"][feas], out["wp_vel"][feas], out["wp_s"][feas],
+                                                        out["n_wp"][feas])
         if not chained:
             # the set pose may have been turned so that the head faces a downward start direction
             self.goal_states[ok, 3:7] = out["set_quat"][feas]
@@ -398,6 +406,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         bonus_move = passed * (self.traj_pass_budget * self.reach_goal_bonus / n_moving) * pp["q_pos"] * pp["q_v"]
         # v3.1: every moving step pays for its velocity error (a penalty: neither rushing nor dawdling pays)
         vel_pen = -self.traj_dense_pen * pp["dv_rel"].clamp(max=self.traj_dense_cap) * is_move
+        # ... and for its angular velocity error, as a speed at omegaLever from the axis, relative to the goal speed
+        domega = (self.object_angvel - self.traj_omega[rows, self.traj_idx]).norm(dim=-1)
+        dw_rel = domega * self.traj_omega_lever / self.vel_goal.norm(dim=-1).clamp(min=self.traj_v_floor)
+        omega_pen = -self.traj_omega_pen * dw_rel.clamp(max=self.traj_dense_cap) * is_move
 
         goal_advance = static_success | passed | abandon
         self.successes += static_success  # only hold goals count toward maxConsecutiveSuccesses
@@ -428,7 +440,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         reward = (
             fingertip_delta_rew + hand_delta_penalty + lifting_rew + lift_bonus_rew + keypoint_rew
             + kuka_actions_penalty + hand_actions_penalty + bonus_rew + object_lin_vel_penalty + object_ang_vel_penalty
-            + vel_pen
+            + vel_pen + omega_pen
         )
         self.rew_buf[:] = reward
 
@@ -458,7 +470,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.extras["episode_cumulative"] = episode_cumulative
 
         self._traj_accumulate(is_hold, is_move, keypoint_rew, bonus_hold, bonus_move, static_success, passed, abandon,
-                              pp, kp_dist, vel_pen)
+                              pp, kp_dist, vel_pen, omega_pen, domega)
         self._traj_update_curriculum_and_stats()
         return self.rew_buf, static_success
 
@@ -466,7 +478,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
     # Diagnostics and curriculum
     # ------------------------------------------------------------------------------------------------------------------
     def _traj_accumulate(self, is_hold, is_move, keypoint_rew, bonus_hold, bonus_move, static_success, passed,
-                         abandon, pp, kp_dist, vel_pen):
+                         abandon, pp, kp_dist, vel_pen, omega_pen, domega):
         pf = passed.float()
         zero = torch.zeros((), device=self.device)
         succ = passed & pp["success"]
@@ -510,6 +522,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         vals = torch.cat([vals, torch.stack([
             (perp(v_tr).norm(dim=-1) / ref * pf).sum(), (perp(v_rot).norm(dim=-1) / ref * pf).sum(),
             (self.object_angvel.norm(dim=-1) * pf).sum(), (toward * mt).sum(), mt.sum(),
+            omega_pen.sum(), (domega * pf).sum(),
         ])])
         # the same passes judged with other velocity windows (diagnostics: how much of the error is jitter)
         diag = []
@@ -573,6 +586,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             st["traj/v_perp_rot_rel"] = g["sum_vperp_rot"] / n_pass
             st["traj/ang_speed_at_pass"] = g["sum_angspeed"] / n_pass
             st["traj/v_perp_toward_path_cos"] = g["sum_toward_path"] / max(g["n_toward_path"], 1.0)
+            st["traj/omega_penalty_per_moving_step"] = g["pen_omega"] / max(g["steps_move"], 1.0)
+            st["traj/omega_error_at_pass"] = g["sum_domega"] / n_pass
             for w in DIAG_WINDOWS:
                 nw = max(g[f"n_w{w}"], 1.0)
                 st[f"traj/dv_rel_w{w}"] = g[f"sum_dv_w{w}"] / nw
@@ -609,6 +624,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                     + f" | cruise speed slope {st['traj/cruise_speed_slope']:.2f} corr "
                     f"{st['traj/cruise_speed_corr']:.2f} (n {st['traj/cruise_passes']:.0f}) | v_perp trans/rot "
                     f"{st['traj/v_perp_trans_rel']:.2f}/{st['traj/v_perp_rot_rel']:.2f} omega "
-                    f"{st['traj/ang_speed_at_pass']:.2f} rad/s toward-path {st['traj/v_perp_toward_path_cos']:.2f}"
+                    f"{st['traj/ang_speed_at_pass']:.2f} rad/s (error {st['traj/omega_error_at_pass']:.2f}) toward-path "
+                    f"{st['traj/v_perp_toward_path_cos']:.2f} | omega pen/step "
+                    f"{st['traj/omega_penalty_per_moving_step']:.2f}"
                 )
         self.extras.update(self._vel_stats)
