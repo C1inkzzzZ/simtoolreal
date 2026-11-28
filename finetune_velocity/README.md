@@ -12,7 +12,7 @@ given velocity.
 > goal sequences turned out to be dynamically inconsistent (section 13), so the current version, **v3**, uses smooth
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
-> v3 main run and the evaluation plan; start there.**
+> v3 main run and the evaluation plan; section 20 has the v3 results and the current version, v3.1.**
 
 ---
 
@@ -1122,3 +1122,76 @@ shows this, the next step is to add resisting contact objects to training.
 trajectory training with the velocity inputs zeroed and the velocity term removed from the pass reward (a pose-only
 policy given the same training). Only that comparison shows whether the gain comes from the velocity information or
 just from training on continuous motion. If v3 shows no gain, this run is not needed, so it waits for the v3 results.
+
+## 20. v3 results, diagnosis, and v3.1
+
+**v3 (`40_traj_v1`, job 24298425): completed 3500 epochs in 4 h 40 min, but did not learn velocity tracking.**
+
+| | v3, from epoch ~250 to the end |
+|---|---|
+| curriculum level | 0.05 (one step up at the start, then stuck for ~3250 epochs) |
+| waypoint success | 0.45–0.46 (threshold to move up: 0.5) |
+| q_pos / keypoint distance at a pass | 0.66 / 2.2 cm (tolerance 5.8 cm: position is fine) |
+| q_v / \|dv\|/\|v_g\| | 0.50 / 0.81 (velocity tolerance 0.58: velocity is the bottleneck) |
+| v_par / v_perp (relative to goal speed) | 1.06 → 1.23 / 0.52–0.55 |
+| lateral offset at a pass | 1.2 cm |
+| fd_vs_analytic_rel | 0.48 |
+| static success | 0.94–0.95 (no forgetting) |
+| share of steps on moving waypoints | 0.21 |
+
+Diagnosis:
+1. **Jitter, not direction errors.** The sideways velocity is half the goal speed while the sideways *position* offset is
+   only 1.2 cm. The one-step finite difference (1/60 s) that v3 used for the head velocity differs from PhysX's rigid-
+   body velocity by 48% of the goal speed, about as much as v_perp. For smooth motion the two should differ by only
+   ~10–15% (3 m/s² × half a step). The likely cause: millimetre jitter of the held tool at the control rate. 1 mm per
+   step is 0.06 m/s, ~30% of the goal speed. The velocity success test was then failed about half of the time,
+   whatever the policy did. (Not fully certain: the analytic estimate may itself be off, since the root velocity may be
+   the centre-of-mass velocity. v3.1 logs a direct test.)
+2. **Rushing.** v_par rose from 1.0 to 1.23 over training. Each pass pays a bonus, and the goal moves on as soon as the
+   tool arrives, so going faster means more passes per second. With the velocity error dominated by jitter, the q_v
+   cost of going 20% too fast was small (|dv| 0.53 → 0.57), so rushing paid.
+
+Leo's trajectory experiment (pose-velocity repo, `--goal-mode trajectory`, MuJoCo, welded tool, PPO from scratch)
+reached level 0.2 in 10M steps, against level 0 with random goal points. His setup also has a per-step velocity
+tracking term and a 0.1/0.2/0.4 s preview, which supports two of the changes below. It does not speak to the jitter:
+his head velocity is MuJoCo's analytic site velocity of a welded tool.
+
+**v3.1 changes** (`trajectory.yaml`, defaults of the new keys reproduce v3)
+
+| Change | Setting | Why |
+|---|---|---|
+| Head velocity averaged over a short window, for reward, success and observation | `velWindow: 3` (50 ms) | Position jitter of e mm becomes e/(k·dt) in velocity, so a 3-step window cuts it to a third. Impulse in force tasks depends on the tool's momentum, not on millimetre jitter. Cost: lag of ~25 ms, at most ~0.075 m/s at the 3 m/s² acceleration limit |
+| Per-step velocity penalty on moving waypoints | `denseVelPenalty: 10`, `denseVelCap: 1.5`: each moving step pays −10 × min(\|v − v_g\| / max(\|v_g\|, 0.1), 1.5) | A pass bonus is ~100 every ~8.6 steps (~12 per step); 20% too fast is +20% passes, ~+2.4 per step; the penalty adds −2 per step for that, and q_v drops too. A penalty (not a positive per-step reward as in Leo's time-indexed setup) because our goals wait for the tool: a positive per-step reward would pay for dawdling. It never pays to abandon a block (~26 penalty per waypoint vs ~100 bonus) |
+| Preview of later waypoints | `previewOffsets: [3, 7]` → new obs `goal_preview` (30 dims: keypoints + velocity of waypoints 3 and 7 ahead, clamped to the end stop), policy and critic | With only the next waypoint (~0.15 s ahead at level 0) the policy cannot see turns and stops coming. Now 1, 3 and 7 waypoints ahead (~0.15, 0.4, 1 s) |
+
+Inputs grow from 164/189 to 194/219; starting from v3 they are zero-widened (outputs unchanged at the start).
+
+**New diagnostics** (end of every `[trajectory]` line, and `traj/*` in TensorBoard)
+- `windows 1/3/5: v_perp a/b/c |dv| d/e/f`: the same passes judged with 1-, 3- and 5-step velocity windows. If v_perp
+  falls clearly from 1 to 5 steps (e.g. 0.5 → 0.15), the jitter diagnosis is confirmed; if it hardly changes, the
+  sideways velocity is real and needs another fix.
+- `cruise speed slope s corr r`: over passes at ≥ 90% of their block's peak speed, the regression of the head speed
+  along the path on the commanded speed. Block peak speeds vary (0.5–1 × v_max), so this is the direct test of
+  **whether the policy uses the velocity input**: following the command gives a slope near 1, while a policy that
+  moves every block at its own pace gives a slope near 0. (Within a block, any policy speeds up and slows down,
+  which is why only cruise passes are used.)
+- `vel pen/step`: the mean velocity penalty per moving step.
+
+**Pilot before the A100 run.** Since an A100 run costs a day of queueing, v3.1 is first run as a ~1 h pilot on a MIG
+slice: `slurm/7_pilot_traj_mig.sbatch`, 768 envs, 2000 epochs, from the v3 checkpoint. Its first lines come from the
+critic warmup (actor frozen), so they measure v3's own policy under the new diagnostics, which is the baseline.
+
+Go / no-go for the A100 run, judged on the last third of the pilot (thresholds are judgement calls, not tuned):
+- cruise speed slope clearly above the warmup baseline and ≥ ~0.6, with corr ≥ ~0.6 (it uses the velocity input);
+- v_par within ~0.9–1.1 (no rushing);
+- waypoint success above 0.5, and the curriculum moves up at least twice;
+- static success ≥ ~0.85;
+- vel pen/step falling.
+
+If the slope stays at the baseline, the policy is not using the velocity input, and the A100 run should wait for a
+redesign. If everything passes, the A100 run can start from the pilot's last checkpoint (same inputs).
+
+```bash
+sbatch --export=ALL,NAME=18_traj31_pilot,CKPT=runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+```

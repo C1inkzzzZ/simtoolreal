@@ -376,3 +376,20 @@ def preview_indices(next_idx: Tensor, n_wp: Tensor, offsets) -> Tensor:
     o - 1 waypoints after it, clamped to the block's end stop (which has zero velocity)."""
     idx = torch.stack([next_idx + (int(o) - 1) for o in offsets], dim=-1)
     return torch.minimum(idx, (n_wp - 1).unsqueeze(-1))
+
+
+def regression_stats(n: float, sx: float, sy: float, sxx: float, sxy: float, syy: float) -> Tuple[float, float]:
+    """Least-squares slope of y on x and the correlation, from running sums (python floats). (nan, nan) if degenerate.
+
+    Used for the cruise-speed check (v3.1): x = commanded speed, y = head speed along the path, over passes in the
+    cruise part of blocks. Blocks get different peak speeds, so a slope near 1 means the policy changes its speed with
+    the command (it uses the velocity input); a policy that ignores it moves every block at its own pace (slope ~0).
+    """
+    vx = n * sxx - sx * sx
+    vy = n * syy - sy * sy
+    cxy = n * sxy - sx * sy
+    if n < 2 or vx <= 1e-12:
+        return float("nan"), float("nan")
+    slope = cxy / vx
+    corr = cxy / math.sqrt(vx * vy) if vy > 1e-12 else float("nan")
+    return slope, corr

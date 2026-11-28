@@ -197,6 +197,18 @@ def test_preview_indices():
     assert idx.tolist() == [[3, 7], [7, 9], [9, 9], [2, 3]]
 
 
+def test_regression_stats():
+    xs = [0.2, 0.25, 0.3, 0.35]
+    def sums(ys):
+        return (len(xs), sum(xs), sum(ys), sum(x * x for x in xs), sum(x * y for x, y in zip(xs, ys)),
+                sum(y * y for y in ys))
+    slope, corr = tg.regression_stats(*sums([0.9 * x + 0.02 for x in xs]))  # follows the command
+    assert abs(slope - 0.9) < 1e-9 and abs(corr - 1.0) < 1e-9
+    slope, corr = tg.regression_stats(*sums([0.28, 0.27, 0.28, 0.27]))  # its own pace, whatever the command
+    assert abs(slope) < 0.1
+    assert math.isnan(tg.regression_stats(*sums(xs)[:1], 0.6, 0.6, 0.09, 0.09, 0.09)[0])  # one sample
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:
