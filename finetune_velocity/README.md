@@ -1195,3 +1195,27 @@ redesign. If everything passes, the A100 run can start from the pilot's last che
 sbatch --export=ALL,NAME=18_traj31_pilot,CKPT=runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth \
     finetune_velocity/slurm/7_pilot_traj_mig.sbatch
 ```
+
+**Pilot baseline (job 24318992, step 400 ≈ epoch 25, right after the critic warmup: essentially v3's own policy).**
+
+| | value |
+|---|---|
+| windows 1/3/5: v_perp | 0.46 / 0.44 / 0.38 |
+| windows 1/3/5: \|dv\|/\|v_g\| | 0.74 / 0.70 / 0.64 |
+| cruise speed slope / corr | −0.01 / −0.00 (169 passes) |
+| v_par | 1.14 |
+| vel pen/step | −7.39 |
+| waypoint success / static success | 0.53 / 0.97 (the curriculum moved up to 0.05) |
+
+- **The jitter diagnosis is mostly wrong.** Position jitter would shrink v_perp several-fold from a 1- to a 5-step
+  window; it only falls from 0.46 to 0.38. Most of the sideways velocity is real motion on a timescale longer than
+  ~80 ms (the head weaving across the path, possibly from the tool's orientation wobbling, since the head velocity
+  includes ω × r). The 0.48 fd_vs_analytic gap in v3 is then more likely an error of the analytic estimate (root
+  velocity at the centre of mass) than jitter. The 3-step window still removes the high-frequency part and stays.
+- **v3 does not use the velocity input at all**: the cruise speed slope is 0. It moves every block at its own pace,
+  whatever the commanded speed. This is the baseline the pilot has to beat.
+- The velocity penalty is larger than estimated (−7.4 per moving step, since |dv| is 0.7 rather than ~0.3), against
+  ~12 per step from pass bonuses. Abandoning a block still does not pay (~64 penalty vs ~100 bonus per waypoint), but
+  the margin is smaller; watch the abandon rate.
+- The pilot was restarted (`19_traj31_pilot`) after a logging fix: the cruise regression from a single 16-step window
+  was often undefined, and TensorBoard printed a warning for every NaN. It now pools passes until there are 300.
