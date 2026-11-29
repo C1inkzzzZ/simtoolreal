@@ -12,7 +12,7 @@ given velocity.
 > goal sequences turned out to be dynamically inconsistent (section 13), so the current version, **v3**, uses smooth
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
-> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference).**
+> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run (current).**
 
 ---
 
@@ -1509,3 +1509,70 @@ sbatch --export=ALL,NAME=39_timed_smoke,CKPT=$CK,NODR=1,EPOCHS=300 finetune_velo
 # accelerating / decelerating phases before any training
 sbatch --export=ALL,NAME=40_play_timed_L1,CKPT=$CK,NODR=1,LEVEL=1.0 finetune_velocity/slurm/8_play_traj_mig.sbatch
 ```
+
+## 25. Smoke test stages 2–3: action saturation, the bounds-loss fix, two tool fixes, and the main v4 run
+
+All runs: start from the v3 checkpoint (`runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth`), timed task,
+per-step randomization off (`NODR=1`), arm ×3.45. Play runs are deterministic, at fixed level 1, 384 envs; numbers
+are means over all `[trajectory]` lines of a run (each line covers only ~20 blocks, so single lines are noisy).
+
+**Stage 2** (job 24320534, 300 epochs from level 0): no rushing (v_par 0.48 → 0.46, flat), but a slow drift: turning
+(omega) 1.03 → 1.24 rad/s, tracking reward per step 5.95 → 5.66, static success 0.96 → 0.91.
+
+**Stage 3 pilot `41_timed_pilot_L05`** (job 24320709, `initLevel=0.5`, official `bounds_loss_coef` 1e-4): the
+curriculum fell 0.5 → 0.25 and training track success stayed at 0.21. TensorBoard: `bounds_loss` ~60 throughout
+(the arm action means sit around ±4, far outside the ±1 clip), arm saturation while moving 0.70, entropy constant
+at 48.9 (exploration σ ≈ 1.3 per dimension, wider than the whole action range).
+
+**Bounds-loss fix, pilot `43_timed_pilot_bounds`** (job 24320768, same as 41 plus
+`train.params.config.bounds_loss_coef=0.01`): `bounds_loss` 92 → 2, training saturation 0.70 → 0.57. Training
+statistics got worse (track success 0.16, curriculum 0.5 → 0), which is expected: with the means back near ±1, the
+σ ≈ 1.3 sampling noise flips the sign of many actions, so the sampled rollouts are noisier. Deterministic play
+separates this from the policy itself:
+
+| level 1, deterministic | untrained (24320651) | 41 ep 250 (24320771) | 43 ep 250 (24321037) | 43 ep 1000 (24321275) |
+|---|---|---|---|---|
+| lost rate | 0.37 | 0.42 | 0.30 | 0.40 |
+| track success | 0.05–0.06 | 0.03 | 0.065 | 0.063 |
+| tracking reward / moving step | 1.92–2.09 | 1.71 | 2.13 | 2.02 |
+| \|dv\| decelerating, m/s | 0.125–0.163 | 0.165 | 0.143 | 0.148 |
+| static success | — | 0.90 | 0.88 | 0.84 |
+| arm saturation (deterministic) | — | 0.71 | 0.28 | 0.26 |
+| failed / started blocks | — | 55 / 422 | 60 / 393 | 80 / 333 |
+
+Conclusions:
+1. The default bounds loss lets the arm means drift far past the clip; training then makes the policy worse within
+   250 epochs (41). With `bounds_loss_coef=0.01` it no longer degrades (43 stays at the untrained level after 1000
+   epochs), and the deterministic arm actions are no longer bang-bang (saturation 0.71 → 0.28), which speed control
+   needs.
+2. 43 does not improve from epoch 250 to 1000 either. A 1-h pilot (2000 epochs, ~25 M frames) cannot show learning:
+   v1 needed ~60 M frames for +0.1 success. Pilots of this size detect degradation, not learning.
+3. `info/kl` jumps between normal values (0.008–0.05) and 1–5. Cause (rl_games `augment_batch_for_mixed_expl`): SAPG
+   trains each block on other blocks' data relabelled with its own embedding, but the stored old μ / σ of those
+   samples are the collecting block's, so the reported KL includes the difference between blocks. The adaptive
+   learning rate stayed between 1.5e-5 and 2.5e-4 (mostly 3e-5–7.5e-5; base 5e-5), so it did not stall training.
+   The official training uses the same setup.
+
+**Tool fixes.**
+- Play runs ran out of memory after ~8000 steps: rl_games' player appended every step's observations (on the GPU) to
+  `obs_buffer`, needed only for `save_obs`. Now kept only with `save_obs` (`rl_games/rl_games/common/player.py`);
+  memory stays at ~2.5 GB and a play run uses its full 25 min (46 lines instead of 22).
+- A job stopped by its time limit lost Python's buffered output (play job 24321142 had no statistics after 25 min):
+  `_common.sh` now sets `PYTHONUNBUFFERED=1`.
+
+**Main v4 run, with an early-warning pilot.** Both use the 43 settings (v3 checkpoint, `NODR=1`,
+`bounds_loss_coef=0.01`, curriculum from level 0):
+```bash
+CK=runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth
+# 8-h MIG pilot (job 24322601): up to 16000 epochs (~200 M frames), a checkpoint every 250 epochs
+sbatch --time=08:00:00 --export=ALL,NAME=47_timed_long_bounds,CKPT=$CK,NODR=1,EPOCHS=16000,EXTRA=train.params.config.bounds_loss_coef=0.01 \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+# A100 main run (job 24322602): 24576 envs, 3500 epochs
+sbatch --export=ALL,NAME=48_timed_a100_bounds,CKPT=$CK,NODR=1,EXTRA=train.params.config.bounds_loss_coef=0.01 \
+    finetune_velocity/slurm/6_train_traj_a100.sbatch
+```
+The A100 queue is ~24 h, so the long pilot finishes first. Its checkpoints are played deterministically at level 1
+and compared with the table above. If tracking improves (lost rate, track success, tracking reward, decelerating
+|dv|), the A100 run goes ahead; if it degrades or stays flat, the A100 job is cancelled before it starts.
+Not changed yet: the arm's exploration σ (≈ 1.3). Lowering it is the next candidate if the long pilot stays flat; it
+has not been tested, so it is not in the main run.
