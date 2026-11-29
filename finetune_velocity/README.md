@@ -1332,3 +1332,45 @@ Next tests, all deterministic play of the v3 checkpoint (~20 min each, no traini
 - `NODR=1 ARM=3.45`: also twice the arm speed limit. New diagnostics: arm action saturation (share of |a| > 0.95)
   and head speed on slow (goal < 0.22 m/s) vs fast (> 0.28 m/s) cruise passes. If the fast passes reach a higher head
   speed only with the higher limit, the arm limit caps the speed.
+
+## 22. What the deterministic play runs showed, and v3.2
+
+Deterministic play of the v3 checkpoint at level 0 (the two runs ran out of MIG memory after ~7 min, but printed the
+first lines; the play script now uses 384 envs):
+
+| | randomization on, ×1.725 (24319251) | randomization off, ×1.725 (24319336) | randomization off, ×3.45 (24319337) |
+|---|---|---|---|
+| v_perp | 0.42–0.43 | 0.22 | 0.27–0.29 |
+| omega at pass | 1.44–1.53 rad/s | 0.84–0.98 | 0.99–1.01 |
+| \|dv\|/\|v_g\| | 0.71–0.74 | 0.50–0.52 | 0.61–0.67 |
+| waypoint success (epsV 0.45) | 0.38 | 0.56–0.57 | 0.43–0.50 |
+| speed CV | 0.80–0.93 | 0.63–0.74 | 0.59–0.63 |
+| speed/goal far / mid / near | 0.57 / 0.98 / 1.0 | 0.71–0.78 / 0.98–0.99 / 0.85–0.89 | 0.87–0.89 / 1.26–1.28 / 1.29–1.33 |
+| arm actions \|a\| / share > 0.95 | – | 0.88 / 0.78 | 0.90 / 0.81–0.82 |
+| cruise goal → head, slow / fast | – | 0.20 → 0.20–0.22 / 0.31 → 0.25 | 0.20 → 0.27–0.28 / 0.30–0.31 → 0.30–0.33 |
+| cruise slope (corr) | 0.14–0.25 (0.06–0.10) | 0.19–0.20 (0.11) | 0.39–0.59 (0.23–0.35) |
+
+1. **The per-step randomization caused about half of the sideways velocity and of the turning** (v_perp 0.42 → 0.22,
+   omega 1.5 → 0.9 rad/s), and a third of the velocity error. The penalties of v3.1 were largely paying for
+   random kicks and reshuffled delayed actions, which the policy cannot change; that is consistent with no learning.
+2. **The arm limit caps the speed.** At ×1.725, fast cruise goals (0.31 m/s) only reach 0.25; at ×3.45 they are
+   reached. The cruise slope doubles (0.2 → 0.4–0.6) just from the higher limit, before any training.
+3. **The released policy drives the arm saturated** about 80% of the time while moving (|a| > 0.95), at either limit:
+   it moves as fast as the arm allows, so its speed is set by the limit, not by the command. With the higher limit
+   slow goals are overshot (0.20 → 0.27). Following a commanded speed means leaving saturation, which is exactly the
+   skill fine-tuning has to teach; the velocity penalties reward it.
+4. Without randomization the per-waypoint pattern is weaker but still there (slower just after the goal moves on), and
+   the speed CV is still ~0.6. The sliding goal (section 20) targets this part.
+
+**v3.2** (from the v3 checkpoint):
+- per-step randomization off during fine-tuning (`--no-step-randomization`, `NODR=1`), matching the conditions of the
+  official evaluation. Cost: the fine-tuned policy loses that part of its sim-to-real robustness training; it can be
+  reintroduced once velocity tracking works;
+- arm multiplier constant ×3.45 (`armSpeedMult: [3.45, 3.45]`; level-0 speeds need the headroom; whether it suffices
+  for the top speeds is checked when the curriculum gets there);
+- epsV starts at 0.35, so the curriculum only moves up once velocity tracking improves over the ~50% the untrained
+  policy reaches;
+- two pilots side by side: without and with the sliding goal (`goalSlide`).
+
+Go / no-go for the A100 run, as in section 20, now judged on the cruise slope (start ~0.4–0.6), the saturation share
+(start ~0.8; following the command needs it lower), the speed CV, and |dv|.

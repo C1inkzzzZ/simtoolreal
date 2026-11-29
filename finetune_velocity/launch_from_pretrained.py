@@ -73,6 +73,12 @@ def parse_args():
     p.add_argument("--play", action="store_true",
                    help="run the policy without training (rl_games player); the env still prints its statistics")
     p.add_argument("--stochastic", action="store_true", help="--play with sampled actions (default: deterministic)")
+    p.add_argument("--no-step-randomization", action="store_true",
+                   help="turn off the official per-step randomization (random object forces / torques, action and "
+                        "observation delays, object-pose delay and noise, joint-velocity noise), as the official "
+                        "DexToolBench evaluation does (README section 22)")
+    p.add_argument("--arm-mult", type=float, default=None,
+                   help="trajectory task: constant arm-speed multiplier (overrides trajectory.yaml armSpeedMult)")
     p.add_argument("overrides", nargs="*", help="extra key=value config overrides (values parsed as YAML)")
     return p.parse_args()
 
@@ -244,6 +250,15 @@ def main():
         OmegaConf.update(cfg, "train.params.config.player",
                          {"deterministic": not args.stochastic, "games_num": 1000000, "print_stats": False},
                          force_add=True)
+
+    if args.no_step_randomization:
+        for k, v in (("forceScale", 0.0), ("torqueScale", 0.0), ("useActionDelay", False), ("useObsDelay", False),
+                     ("useObjectStateDelayNoise", False), ("jointVelocityObsNoiseStd", 0.0)):
+            OmegaConf.update(cfg, f"task.env.{k}", v, force_add=True)
+        print("per-step randomization off (forces, torques, delays, object-pose noise, joint-velocity noise)")
+    if args.arm_mult is not None:
+        assert args.task == "trajectory", "--arm-mult is for the trajectory task"
+        cfg.task.env.trajectory.armSpeedMult = [args.arm_mult, args.arm_mult]
 
     for item in args.overrides:
         key, value = item.split("=", 1)

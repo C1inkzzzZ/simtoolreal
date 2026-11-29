@@ -45,11 +45,11 @@ arcMaxDeg: [0.0, 180.0]     # arc segments: max swept angle
 epsKp: [0.06, 0.01]         # m, keypoint distance for a pass to count as a success (Leo's end value); not the advance rule
 sigmaPos: [0.05, 0.01]      # m, q_pos = exp(-kp_dist / sigmaPos)
 sigmaV: [1.0, 0.15]         # q_v = exp(-|dv| / (sigmaV * max(|v_g|, vFloor)))
-epsV: [0.45, 0.15]          # velocity success: |dv| < epsV * max(|v_g|, vFloor) (Leo's end value). Start 0.45, not 0.6:
-                            # with 0.6 the untrained policy already passed 53% and the curriculum moved up at once
-armSpeedMult: [1.725, 1.725] # multiplies the arm joint-target speed. Constant (v3: 1.5 -> 6 with the level): it scales
-                            # the policy's actions, so every level step made the same actions 15% faster (pilot: v_par
-                            # 1.14 -> 1.21 -> 1.38 over the first two level steps). 1.725 = what v3 trained at
+epsV: [0.35, 0.15]          # velocity success: |dv| < epsV * max(|v_g|, vFloor) (Leo's end value). Start 0.35: with 0.6
+                            # (and 0.45 without per-step randomization) the untrained policy already passed ~50%
+armSpeedMult: [3.45, 3.45]  # multiplies the arm joint-target speed. Constant (v3: 1.5 -> 6 with the level, which made
+                            # the same actions faster at every level step). 3.45: at 1.725 the arm limit capped the head
+                            # at ~0.25 m/s (fast cruise goals 0.31 -> 0.25), at 3.45 it reached them (0.31 -> 0.33)
 
 curriculum:
   initLevel: 0.0

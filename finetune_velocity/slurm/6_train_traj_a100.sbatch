@@ -15,5 +15,9 @@
 #SBATCH --time=08:00:00
 #SBATCH --output=logs/%x_%j.out
 source finetune_velocity/slurm/_common.sh
+# NODR=1: official per-step randomization off; ARM=<x>: constant arm-speed multiplier (README section 22)
+DR=""
+if [ -n "${NODR}" ]; then DR="--no-step-randomization"; fi
+if [ -n "${ARM}" ]; then DR="${DR} --arm-mult ${ARM}"; fi
 python finetune_velocity/launch_from_pretrained.py --task trajectory --num-envs 24576 --name ${NAME:-40_traj_v1} \
-    --checkpoint ${CKPT:-pretrained_policy/model.pth} --max-epochs 3500 --save-every 250
+    --checkpoint ${CKPT:-pretrained_policy/model.pth} --max-epochs 3500 --save-every 250 ${DR} ${EXTRA}
