@@ -70,6 +70,9 @@ def parse_args():
                    help="epochs with actor lr 0 (critic only) at the start (velocity default 20, static 0)")
     p.add_argument("--save-every", type=int, default=200, help="epochs between saved checkpoints")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--play", action="store_true",
+                   help="run the policy without training (rl_games player); the env still prints its statistics")
+    p.add_argument("--stochastic", action="store_true", help="--play with sampled actions (default: deterministic)")
     p.add_argument("overrides", nargs="*", help="extra key=value config overrides (values parsed as YAML)")
     return p.parse_args()
 
@@ -234,6 +237,14 @@ def main():
     cfg.graphics_device_id = 0
     cfg.seed = args.seed
 
+    if args.play:
+        # Same env and statistics, no learning: separates the policy's mean behaviour from exploration noise
+        # (training statistics are collected with sampled actions).
+        cfg.test = True
+        OmegaConf.update(cfg, "train.params.config.player",
+                         {"deterministic": not args.stochastic, "games_num": 1000000, "print_stats": False},
+                         force_add=True)
+
     for item in args.overrides:
         key, value = item.split("=", 1)
         OmegaConf.update(cfg, key, yaml.safe_load(value), force_add=False)
@@ -248,7 +259,8 @@ def main():
         if args.task == "trajectory":
             print("trajectory cfg:\n" + OmegaConf.to_yaml(cfg.task.env.trajectory))
 
-    install_load_and_warmup_patches(args.load_mode, warmup, float(tc.learning_rate))
+    if not args.play:
+        install_load_and_warmup_patches(args.load_mode, warmup, float(tc.learning_rate))
     launch_rlg_hydra(cfg)
 
 
