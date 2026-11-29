@@ -1267,3 +1267,29 @@ goal moves on. That gives a speed oscillation at the waypoint rate, and with it 
   Leo's pose-chain baseline), and the project question is whether the explicit velocity input helps.
 Two pilots run side by side: lead 0 (diagnostics only) and lead 2 (6 cm). The lead's effect on the released policy's
 behaviour is visible from the first lines, before any learning.
+
+**Deterministic play (no training, `--play`, `slurm/8_play_traj_mig.sbatch`) rules out exploration noise.**
+
+| | v3 deterministic (job 24319251) | pilot ep 250 deterministic (24319254) | training logs (sampled actions) |
+|---|---|---|---|
+| speed CV | 0.80–0.93 | 0.75–0.85 | 0.83–0.92 |
+| speed/goal far / mid / near | 0.55–0.59 / 0.98 / 0.99–1.03 | 0.58–0.64 / 0.97–1.00 / 1.08–1.09 | 0.58–0.62 / 0.93–0.98 / 0.98–1.04 |
+| omega at pass | 1.44–1.53 rad/s | 1.47–1.72 rad/s | 1.67–1.90 rad/s |
+| v_perp | 0.42–0.43 | 0.42–0.53 | 0.46–0.52 |
+| cruise slope (corr) | 0.14–0.25 (0.06–0.10) | 0.00–0.15 (0.00–0.08) | ~0–0.3 (~0–0.15) |
+
+- The policy's **mean** motion surges, too: slow (0.6 of the goal speed) just after the goal moves on, full speed just
+  before the next waypoint. Exploration noise adds only a little rotation.
+- 250 epochs of v3.1 training did not change the mean behaviour.
+- Reading: the released policy was trained to reach a goal and stop there. It carries on past the waypoint, then
+  brakes for the goal it has just reached (with a delay), finds the goal 3 cm further on, and speeds up again: one
+  surge per waypoint (~7 Hz at 0.2 m/s), with the wobble that comes with it. A goal shown 2 waypoints ahead
+  (lead 2) only made it faster and worse, because the goal still jumps.
+
+**Option `goalSlide`.** While moving, the shown goal (official goal observation and keypoint reward) slides
+continuously along the path, one spacing ahead of the head: the pose between waypoints idx and idx + 1 at
+f = clamp(1 + along / ds, 0, 1) (`sliding_goal_fraction`). It is never reached, so the policy has no reason to brake,
+and it never jumps: when the goal advances, the shown pose is the same (f = 1 on idx equals f = 0 on idx + 1).
+Passing, success and the velocity terms still use the current waypoint; the lead (one spacing) does not depend on the
+commanded speed. Its effect on the released behaviour is checked first in deterministic play (~20 min), before any
+training.

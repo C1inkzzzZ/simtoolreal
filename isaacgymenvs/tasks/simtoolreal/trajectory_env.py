@@ -31,8 +31,8 @@ from torch import Tensor
 
 from isaacgymenvs.tasks.simtoolreal.env import SimToolReal
 from isaacgymenvs.tasks.simtoolreal.trajectory_goals import (
-    PassParams, TrajParams, preview_indices, push_head_history, regression_stats, sample_motion_chunks,
-    waypoint_angular_velocity, waypoint_pass, windowed_velocity,
+    PassParams, TrajParams, preview_indices, push_head_history, quat_slerp_xyzw, regression_stats, sample_motion_chunks,
+    sliding_goal_fraction, waypoint_angular_velocity, waypoint_pass, windowed_velocity,
 )
 from isaacgymenvs.tasks.simtoolreal.velocity_env import STATIC, STRIKE, SimToolRealVelocity
 from isaacgymenvs.tasks.simtoolreal.velocity_goals import VelocityCurriculum, lerp, quat_rotate_xyzw
@@ -84,6 +84,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         # waypoints ahead of the current one (clamped to the end stop). 0: the current waypoint (v3). Passing, success
         # and the velocity terms always use the current waypoint.
         self.traj_goal_lead = int(tcfg.get("goalLeadWaypoints", 0))
+        # Sliding goal: while moving, the shown goal pose slides continuously along the path, about one spacing ahead
+        # of the head (sliding_goal_fraction), instead of jumping from waypoint to waypoint. Passing, success and the
+        # velocity terms still use the current waypoint. The lead does not depend on the commanded speed.
+        self.traj_goal_slide = bool(tcfg.get("goalSlide", False))
         self.traj_ranges = {
             "v_max": tcfg.get("vMax", [0.35, 0.6]),
             "bend_deg": tcfg.get("bendDeg", [0.0, 90.0]),
@@ -243,6 +247,18 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             kp = pos + quat_rotate_xyzw(quat, self.object_keypoint_offsets[:, i] * self.object_scale_noise_multiplier)
             rel.append(self.obj_keypoint_pos[:, i] - kp)
         return torch.cat(rel + [vel / self.vel_obs_scale], dim=-1)
+
+    def _slide_goal(self, mask: Tensor) -> None:
+        ids = mask.nonzero(as_tuple=False).squeeze(-1)
+        if len(ids) == 0:
+            return
+        idx = self.traj_idx[ids]
+        nxt = torch.minimum(idx + 1, self.traj_n[ids] - 1)
+        prev_head = torch.where((idx > 0).unsqueeze(-1), self.traj_head[ids, (idx - 1).clamp(min=0)],
+                                self.traj_head[ids, idx] - self.traj_fixed["spacing"] * self.traj_tan[ids, idx])
+        f = sliding_goal_fraction(self.head_pos[ids], self.traj_head[ids, idx], prev_head, self.traj_tan[ids, idx])
+        self.goal_states[ids, 0:3] = torch.lerp(self.traj_pos[ids, idx], self.traj_pos[ids, nxt], f.unsqueeze(-1))
+        self.goal_states[ids, 3:7] = quat_slerp_xyzw(self.traj_quat[ids, idx], self.traj_quat[ids, nxt], f)
 
     def _kp_dist_to(self, pos: Tensor, quat: Tensor) -> Tensor:
         """Keypoint distance of the object to the pose (pos, quat), computed like the official reward's distance."""
@@ -414,7 +430,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
 
         # TRAJ: moving waypoints are passed (reached or crossed) or abandoned
         rows = torch.arange(self.num_envs, device=self.device)
-        if self.traj_goal_lead > 0:  # the shown goal is ahead: judge the waypoint by the distance to the waypoint
+        if self.traj_goal_lead > 0 or self.traj_goal_slide:  # shown goal ahead: judge by the distance to the waypoint
             kp_dist = torch.where(is_move, self._kp_dist_to(self.traj_pos[rows, self.traj_idx],
                                                             self.traj_quat[rows, self.traj_idx]), kp_dist)
         pp = waypoint_pass(kp_dist, self.head_pos, self.head_vel, self.traj_head[rows, self.traj_idx],
@@ -432,6 +448,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         omega_pen = -self.traj_omega_pen * dw_rel.clamp(max=self.traj_dense_cap) * is_move
 
         goal_advance = static_success | passed | abandon
+        if self.traj_goal_slide:  # next step's shown goal (envs whose goal advances are set by reset_target_pose)
+            self._slide_goal(is_move & ~goal_advance)
         self.successes += static_success  # only hold goals count toward maxConsecutiveSuccesses
         self.reset_goal_buf[:] = goal_advance
 

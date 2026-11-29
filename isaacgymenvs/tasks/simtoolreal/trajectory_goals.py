@@ -418,3 +418,18 @@ def waypoint_angular_velocity(wp_quat: Tensor, wp_vel: Tensor, wp_s: Tensor, n_w
     omega = torch.cat([seg[:, :1], seg], dim=1)  # waypoint 0: segment 0 -> 1; waypoint k >= 1: segment k - 1 -> k
     k = torch.arange(wp_quat.shape[1], device=wp_quat.device).unsqueeze(0)
     return omega * (k < n_wp.unsqueeze(1)).unsqueeze(-1).float()
+
+
+def sliding_goal_fraction(head_pos: Tensor, wp_head: Tensor, prev_head: Tensor, wp_tan: Tensor,
+                          min_ds: float = 0.01) -> Tensor:
+    """Sliding goal (v3.1, goalSlide): the pose shown to the policy is waypoint idx + f between idx and idx + 1, with
+    f = clamp(1 + along / ds, 0, 1), along the head's signed distance past waypoint idx along its tangent and ds the
+    spacing to the previous waypoint. The shown goal thus stays about one spacing ahead of the head and moves
+    continuously: when the goal advances (f = 1 on idx -> f = 0 on idx + 1) it is the same pose.
+
+    Pilots: with a goal that jumps 3 cm at every waypoint, the released policy surges (speed 0.6 of the goal speed just
+    after a jump, 1.0 just before the next one; CV ~0.85), also with deterministic actions.
+    """
+    along = ((head_pos - wp_head) * wp_tan).sum(-1)
+    ds = (wp_head - prev_head).norm(dim=-1).clamp(min=min_ds)
+    return (1.0 + along / ds).clamp(0.0, 1.0)

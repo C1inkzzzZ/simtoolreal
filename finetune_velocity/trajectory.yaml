@@ -22,6 +22,8 @@ previewOffsets: [3, 7]      # goal_preview: waypoints 3 and 7 ahead of the curre
 goalLeadWaypoints: 0        # while moving, show the waypoint this many ahead as the goal pose (official goal obs and
                             # keypoint reward); passing / success / velocity terms still use the current waypoint.
                             # Test for stop-and-go (README section 20): the official policy brakes at every goal it nears
+goalSlide: false            # while moving, the shown goal slides continuously ~one spacing ahead of the head instead of
+                            # jumping 3 cm at every waypoint (README section 20)
 # sampler constants (trajectory_goals.TrajParams)
 aMax: 3.0                   # m/s^2 along the path
 spacing: 0.03               # m between waypoints

@@ -224,6 +224,15 @@ def test_waypoint_angular_velocity():
     assert torch.allclose(w_rev[0, :, 2], -torch.ones(6), atol=1e-4)  # turning the other way
 
 
+def test_sliding_goal_fraction():
+    wp = torch.tensor([[0.03, 0.0, 0.0]]).expand(4, 3)
+    prev = torch.zeros(4, 3)
+    tan = torch.tensor([[1.0, 0.0, 0.0]]).expand(4, 3)
+    head = torch.tensor([[-0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.015, 0.0, 0.0], [0.04, 0.0, 0.0]])
+    f = tg.sliding_goal_fraction(head, wp, prev, tan)
+    assert torch.allclose(f, torch.tensor([0.0, 0.0, 0.5, 1.0]), atol=1e-6), f  # before, at prev (offset), mid, past
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:
