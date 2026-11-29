@@ -52,6 +52,9 @@ T_ACC_NAMES = [
     # points back toward the path (cosine with the direction from the head to the path; lateral offset > 2 mm only)
     "sum_vperp_trans", "sum_vperp_rot", "sum_angspeed", "sum_toward_path", "n_toward_path",
     "pen_omega", "sum_domega",  # angular-velocity penalty (sum over moving steps), |omega - omega_g| at passes
+    # stop-and-go check, over moving steps: speed along the path / goal speed, binned by the distance still to go to
+    # the current waypoint (far > 2 cm, mid 1-2 cm, near < 1 cm), and its overall mean and mean square (-> CV)
+    "sg_n_far", "sg_v_far", "sg_n_mid", "sg_v_mid", "sg_n_near", "sg_v_near", "sv_n", "sv_s", "sv_ss",
 ]
 DIAG_WINDOWS = (1, 3, 5)  # head-velocity windows compared at every pass (diagnostics only)
 for _w in DIAG_WINDOWS:
@@ -77,6 +80,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         # denseVelCap), omega_g from the waypoint orientations (0 on blocks without rotation)
         self.traj_omega_pen = float(tcfg.get("denseOmegaPenalty", 0.0))
         self.traj_omega_lever = float(tcfg.get("omegaLever", 0.1))
+        # The pose shown as the goal while moving (the official goal observation and keypoint reward) is this many
+        # waypoints ahead of the current one (clamped to the end stop). 0: the current waypoint (v3). Passing, success
+        # and the velocity terms always use the current waypoint.
+        self.traj_goal_lead = int(tcfg.get("goalLeadWaypoints", 0))
         self.traj_ranges = {
             "v_max": tcfg.get("vMax", [0.35, 0.6]),
             "bend_deg": tcfg.get("bendDeg", [0.0, 90.0]),
@@ -237,6 +244,15 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             rel.append(self.obj_keypoint_pos[:, i] - kp)
         return torch.cat(rel + [vel / self.vel_obs_scale], dim=-1)
 
+    def _kp_dist_to(self, pos: Tensor, quat: Tensor) -> Tensor:
+        """Keypoint distance of the object to the pose (pos, quat), computed like the official reward's distance."""
+        fixed = self.cfg["env"]["fixedSizeKeypointReward"]
+        offs = self.object_keypoint_offsets_fixed_size if fixed else (
+            self.object_keypoint_offsets * self.object_scale_noise_multiplier)
+        obj = self.obj_keypoint_pos_fixed_size if fixed else self.obj_keypoint_pos
+        d = [(obj[:, i] - (pos + quat_rotate_xyzw(quat, offs[:, i]))).norm(dim=-1) for i in range(self.num_keypoints)]
+        return torch.stack(d, dim=-1).max(dim=-1).values
+
     # ------------------------------------------------------------------------------------------------------------------
     # Goals
     # ------------------------------------------------------------------------------------------------------------------
@@ -263,7 +279,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                 continue
             i = idx[mask]
             vel = self.traj_vel[sel, i] if phase == MOVE else torch.zeros(len(sel), 3, device=self.device)
-            self._set_goal(sel, self.traj_pos[sel, i], self.traj_quat[sel, i], vel, phase)
+            shown = torch.minimum(i + self.traj_goal_lead, self.traj_n[sel] - 1) if phase == MOVE else i
+            self._set_goal(sel, self.traj_pos[sel, shown], self.traj_quat[sel, shown], vel, phase)
 
     def _sample_blocks(self, sel: Tensor, chained: bool) -> Tensor:
         """Sample motion blocks starting at the current goal pose of `sel`; store them; return the feasible ids."""
@@ -397,6 +414,9 @@ class SimToolRealTrajectory(SimToolRealVelocity):
 
         # TRAJ: moving waypoints are passed (reached or crossed) or abandoned
         rows = torch.arange(self.num_envs, device=self.device)
+        if self.traj_goal_lead > 0:  # the shown goal is ahead: judge the waypoint by the distance to the waypoint
+            kp_dist = torch.where(is_move, self._kp_dist_to(self.traj_pos[rows, self.traj_idx],
+                                                            self.traj_quat[rows, self.traj_idx]), kp_dist)
         pp = waypoint_pass(kp_dist, self.head_pos, self.head_vel, self.traj_head[rows, self.traj_idx],
                            self.traj_tan[rows, self.traj_idx], self.vel_goal, self.pass_params)
         passed = pp["passed"] & is_move
@@ -524,6 +544,16 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             (self.object_angvel.norm(dim=-1) * pf).sum(), (toward * mt).sum(), mt.sum(),
             omega_pen.sum(), (domega * pf).sum(),
         ])])
+        # stop-and-go check
+        mv = is_move.float()
+        along = (rel * tan).sum(-1)
+        v_rel = (self.head_vel * tan).sum(-1) / ref
+        bins = [mv * (along < -0.02).float(), mv * ((along >= -0.02) & (along < -0.01)).float(),
+                mv * (along >= -0.01).float()]
+        sg = []
+        for b in bins:
+            sg += [b.sum(), (b * v_rel).sum()]
+        vals = torch.cat([vals, torch.stack(sg + [mv.sum(), (mv * v_rel).sum(), (mv * v_rel * v_rel).sum()])])
         # the same passes judged with other velocity windows (diagnostics: how much of the error is jitter)
         diag = []
         for w in DIAG_WINDOWS:
@@ -588,6 +618,12 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             st["traj/v_perp_toward_path_cos"] = g["sum_toward_path"] / max(g["n_toward_path"], 1.0)
             st["traj/omega_penalty_per_moving_step"] = g["pen_omega"] / max(g["steps_move"], 1.0)
             st["traj/omega_error_at_pass"] = g["sum_domega"] / n_pass
+            for b in ("far", "mid", "near"):
+                st[f"traj/speed_rel_{b}"] = g[f"sg_v_{b}"] / max(g[f"sg_n_{b}"], 1.0)
+            m1 = g["sv_s"] / max(g["sv_n"], 1.0)
+            m2 = g["sv_ss"] / max(g["sv_n"], 1.0)
+            st["traj/speed_rel_mean_moving"] = m1
+            st["traj/speed_rel_cv_moving"] = math.sqrt(max(m2 - m1 * m1, 0.0)) / max(abs(m1), 1e-6)
             for w in DIAG_WINDOWS:
                 nw = max(g[f"n_w{w}"], 1.0)
                 st[f"traj/dv_rel_w{w}"] = g[f"sum_dv_w{w}"] / nw
@@ -626,6 +662,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                     f"{st['traj/v_perp_trans_rel']:.2f}/{st['traj/v_perp_rot_rel']:.2f} omega "
                     f"{st['traj/ang_speed_at_pass']:.2f} rad/s (error {st['traj/omega_error_at_pass']:.2f}) toward-path "
                     f"{st['traj/v_perp_toward_path_cos']:.2f} | omega pen/step "
-                    f"{st['traj/omega_penalty_per_moving_step']:.2f}"
+                    f"{st['traj/omega_penalty_per_moving_step']:.2f} | speed/goal by distance to wp far/mid/near "
+                    f"{st['traj/speed_rel_far']:.2f}/{st['traj/speed_rel_mid']:.2f}/{st['traj/speed_rel_near']:.2f} "
+                    f"mean {st['traj/speed_rel_mean_moving']:.2f} CV {st['traj/speed_rel_cv_moving']:.2f}"
                 )
         self.extras.update(self._vel_stats)

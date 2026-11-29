@@ -19,6 +19,9 @@ denseVelCap: 1.5
 denseOmegaPenalty: 3.0      # ... and -denseOmegaPenalty * min(|omega - omega_g| * omegaLever / max(|v_g|, vFloor), cap);
 omegaLever: 0.1             # m. Pilot: the tool turned at ~1.8 rad/s on level-0 blocks that ask for no rotation
 previewOffsets: [3, 7]      # goal_preview: waypoints 3 and 7 ahead of the current one (goal_lookahead is 1 ahead)
+goalLeadWaypoints: 0        # while moving, show the waypoint this many ahead as the goal pose (official goal obs and
+                            # keypoint reward); passing / success / velocity terms still use the current waypoint.
+                            # Test for stop-and-go (README section 20): the official policy brakes at every goal it nears
 # sampler constants (trajectory_goals.TrajParams)
 aMax: 3.0                   # m/s^2 along the path
 spacing: 0.03               # m between waypoints

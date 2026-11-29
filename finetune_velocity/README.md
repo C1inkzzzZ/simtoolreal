@@ -1249,3 +1249,21 @@ cruise slope is ~0.3 with a weak correlation of ~0.15.)
    (at the pilot's starting errors: about −4.2 − 2.7 ≈ −7 per moving step against ~+12; ~60 vs ~100 per waypoint, so
    abandoning a block still never pays). Rushing by 20% still does not pay: −1.2 per step from the penalty plus ~−2.3
    from the lower q_v, against +2.4 from more passes.
+
+**Pilot 24319139 (`21_traj31_pilot`), first 1200 steps.** Level stayed at 0 and the arm at ×1.73, as intended. But
+nothing improved: v_perp 0.46 → 0.52, omega ~1.8 rad/s, cruise slope ~0.27 (corr ~0.13), and v_par 1.22–1.27 even
+with the arm multiplier constant. The time-averaged head / goal speed is only 0.21 / 0.20 (1.05), while at passes v_par
+is 1.25. Passes are sampled in proportion to speed (a fast head crosses waypoints more often), so a pass average of
+1.25 against a time average of 1.05 means the speed varies a lot (coefficient of variation ~0.4).
+
+Hypothesis: **stop-and-go**. The released policy brakes at every goal it gets close to (that is what holding a pose
+needs), and the current waypoint, 3 cm ahead, is its goal. So it brakes at each waypoint and speeds up again when the
+goal moves on. That gives a speed oscillation at the waypoint rate, and with it the wobble. Two additions test this:
+- diagnostic `speed/goal by distance to wp far/mid/near` (> 2 cm, 1–2 cm, < 1 cm still to go) and the speed's CV
+  over moving steps. Braking at each waypoint shows as far > mid > near and a large CV;
+- option `goalLeadWaypoints`: while moving, the pose shown as the goal (the official goal observation and keypoint
+  reward) is that many waypoints ahead. Passing, success and the velocity terms still use the current waypoint. The
+  lead is fixed, not speed-dependent: a speed-dependent lead would put the commanded speed into the pose goal (like
+  Leo's pose-chain baseline), and the project question is whether the explicit velocity input helps.
+Two pilots run side by side: lead 0 (diagnostics only) and lead 2 (6 cm). The lead's effect on the released policy's
+behaviour is visible from the first lines, before any learning.
