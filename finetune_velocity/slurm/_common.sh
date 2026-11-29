@@ -3,6 +3,9 @@ module load gcc/11.3.0  # gymtorch's JIT build needs GCC >= 9
 cd ~/scratch.cmsc848x/simtoolreal
 source .venv/bin/activate
 export PYTHONPATH=$PWD
+# Write each printed line to the log at once: a job stopped at its time limit otherwise loses Python's buffered output
+# (play job 24321142 ran 25 min and its log had no statistics)
+export PYTHONUNBUFFERED=1
 mkdir -p logs
 nvidia-smi
 # GPU memory / utilization every 30 s, for sizing num_envs later
