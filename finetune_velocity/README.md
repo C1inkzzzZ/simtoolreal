@@ -1445,3 +1445,67 @@ What to look for: the first lines (critic warmup) give the starting point. Learn
 up, |dv| and v_par → 1, lag shrinking, slow cruise speed approaching 0.2, saturation dropping, the cruise slope rising,
 and the lost rate staying low. If track succ already starts ≥ 0.5, the curriculum would rise without learning: then
 tighten epsV.
+
+## 24. Smoke test stage 1 (deterministic play of v3 in the timed task) and the changes it led to
+
+All runs: v3 checkpoint, no training, deterministic actions, per-step randomization off, 384 envs. Play mode leaks GPU
+memory and stops after ~13 min with an out-of-memory error, after ~22 log lines; that does not affect the readings.
+
+| | level 0, ×3.45 (24319653) | level 0.5, ×3.45 (24319755) | level 0.5, ×6 (24319756) | level 0, ×6 (24319757) |
+|---|---|---|---|---|
+| track success | 0.67–0.76 | 0.35–0.40 | 0.16–0.18 | 0.38–0.41 |
+| lost rate | 0–0.06 | 0–0.13 | 0.11–0.25 | 0–0.03 |
+| d to the reference | 1.1–1.2 cm | 1.9–2.2 cm | 1.9–2.1 cm | 1.1–1.3 cm |
+| \|dv\|/\|v_ref\| | 0.32–0.40 | 0.40–0.50 | 0.59–0.65 | 0.55–0.61 |
+| v_perp | 0.24–0.30 | 0.30–0.39 | 0.44–0.50 | 0.43–0.46 |
+| lag / lateral | ~0 / 0.6 cm | −0.3 to −0.4 / 0.8 cm | −0.1 to −0.2 / 0.9 cm | ~0 / 0.6–0.7 cm |
+| speed CV | 0.70–0.85 | 0.94–1.04 | 1.10–1.30 | 0.85–1.13 |
+| omega | 0.70–0.78 rad/s | 0.95–1.10 | 1.14–1.37 | 0.89–1.01 |
+| cruise slope (corr) | 0.85–1.05 (0.58–0.73) | 0.66–0.81 (0.45–0.61) | 0.82–1.03 (0.38–0.55) | 0.94–1.05 (0.42–0.50) |
+| cruise ref → head, fast | 0.28 → 0.17–0.27 | 0.34–0.36 → 0.28–0.30 | 0.34–0.36 → 0.31–0.34 | 0.28–0.29 → 0.27–0.33 |
+| static success | 0.95–0.97 | 0.91–0.97 | 0.87–0.93 | 0.91–0.97 |
+| moving-step share | 0.44–0.50 | 0.53–0.57 | 0.53–0.55 | 0.46–0.49 |
+
+1. **The timed design works**: blocks start and finish, the tool stays ~1–2 cm from the reference with almost no
+   lag, almost nothing is lost, static goals are unaffected.
+2. **A pose goal that moves already gives the right speed on slow, smooth paths**: the untrained policy simply
+   pursues the moving goal (cruise slope ~1, compared with ~0.1–0.3 under event-driven waypoints). This matches what
+   the project starts from: SimToolReal does well on slow tasks; what it lacks is abrupt acceleration and
+   deceleration and velocity changes at contact (e.g. hammering). Those are what the velocity input has to add, and
+   what training and evaluation must contain.
+3. **×6 is worse than ×3.45** at both levels (track success 0.18 vs 0.38 at level 0.5, 0.40 vs 0.72 at level 0;
+   larger |dv|, v_perp, turning and loss), for only slightly faster top speeds. The policy drives the arm saturated,
+   and a larger gain makes that bang-bang control sloppier. **Decision: the arm stays at ×3.45**, and the speed range
+   stops at what that arm reaches: `vMax: [0.3, 0.4]` (was up to 0.6).
+4. Track success 0.67–0.76 at level 0 means level 0 is already easy for the timed task; the curriculum moving up is
+   warranted this time (tracking is genuinely good, unlike section 20).
+
+**Abrupt acceleration and deceleration in training.** With `aMax` fixed at 3 m/s² and smooth ramps over 15–60% of the
+path, the training references hardly contained any (median of each block's largest deceleration: 0.6 m/s² at level 0,
+0.9 at level 1; per-step p90 ~1 m/s²). Changes (all in `trajectory.yaml`, ranges from level 0 to level 1):
+- `aMax: [3.0, 6.0]` m/s² along the path;
+- `abruptFrac: [0.0, 0.5]`: that share of speed-up and of slow-down ramps (drawn separately) is made as short as aMax
+  allows (strike-like starts and stops), `TrajParams.abrupt_frac`;
+- `rampUpMin` / `rampDownMin: [0.15, 0.05]`: the shortest ordinary ramp, as a fraction of the path;
+- `spacing: 0.0075` m, `kMax: 192` (was 0.03 / 48): the waypoints cap the realised acceleration at about
+  v² / (2 spacing). With 3 cm, even the shortest ramps reached only ~2.4 m/s²; with 0.75 cm, 4.1 m/s² (median of each
+  block's largest deceleration, all ramps abrupt). At level 1 the per-step reference acceleration now has p99 3.7 m/s²;
+  the reference stays consistent (|d(head)/dt − v_ref| / |v_ref| 0.9%).
+
+**New diagnostics** (end of the log line): `a_max`, and tracking by phase of the reference's speed profile:
+accelerating (a_ref > 1 m/s² along the path), steady, decelerating (a_ref < −1): the share of moving steps in each,
+|v − v_ref| in m/s, and the lag in cm. This measures directly what the project is about: whether the policy keeps up
+with abrupt speed changes.
+
+Not addressed in training: contact. When hammering, the nail stops the tool; the policy does not brake. Evaluation
+references for strikes must therefore keep their speed through the contact point (follow-through), not stop there.
+
+**Next: smoke test stage 2** (MIG):
+```bash
+CK=runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth
+# training runs with the new reward (300 epochs, level 0 upward)
+sbatch --export=ALL,NAME=39_timed_smoke,CKPT=$CK,NODR=1,EPOCHS=300 finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+# baseline at level 1 with abrupt ramps: is it feasible (lost rate), and how far behind is the policy in the
+# accelerating / decelerating phases before any training
+sbatch --export=ALL,NAME=40_play_timed_L1,CKPT=$CK,NODR=1,LEVEL=1.0 finetune_velocity/slurm/8_play_traj_mig.sbatch
+```

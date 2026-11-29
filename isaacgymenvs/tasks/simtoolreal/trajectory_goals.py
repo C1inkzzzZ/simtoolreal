@@ -54,6 +54,10 @@ class TrajParams:
     ramp_up: Tuple[float, float] = (0.15, 0.6)  # fraction of the chunk's path used to speed up from rest
     ramp_down: Tuple[float, float] = (0.15, 0.4)  # fraction used to slow down to rest (short = strike-like)
     a_max: float = 3.0  # m/s^2 along the path
+    # share of blocks whose speed-up / slow-down ramp (each drawn separately) is the shortest that a_max allows:
+    # abrupt starts and strike-like stops (README section 24). Note: the waypoints are `spacing` apart, so the realised
+    # acceleration is also capped at about v^2 / (2 spacing)
+    abrupt_frac: float = 0.0
     spacing: float = 0.03  # m of arc length between waypoints (widened if the chunk would exceed k_max waypoints)
     k_max: int = 48  # waypoints per chunk (the last one is the end stop)
     down_frac: float = 0.25
@@ -259,6 +263,12 @@ def sample_motion_chunks(
     up = _uniform(params.ramp_up, m, dev, generator) * total
     down = _uniform(params.ramp_down, m, dev, generator) * total
     peak = _uniform(params.peak_frac, m, dev, generator) * params.v_max
+    if params.abrupt_frac > 0:
+        shortest = _SMOOTHSTEP_SSP_MAX * peak * peak / params.a_max  # ramp length at which S S' peaks at a_max
+        abrupt_up = _uniform((0.0, 1.0), m, dev, generator) < params.abrupt_frac
+        abrupt_down = _uniform((0.0, 1.0), m, dev, generator) < params.abrupt_frac
+        up = torch.where(abrupt_up, torch.minimum(shortest, up), up)
+        down = torch.where(abrupt_down, torch.minimum(shortest, down), down)
     # d(v^2)/ds <= 2 a_max on both ramps (max of S S' is _SMOOTHSTEP_SSP_MAX)
     peak = torch.minimum(peak, torch.sqrt(params.a_max * torch.minimum(up, down) / _SMOOTHSTEP_SSP_MAX))
     s = s_k

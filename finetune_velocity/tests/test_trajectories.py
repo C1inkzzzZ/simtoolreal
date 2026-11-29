@@ -330,6 +330,27 @@ def test_time_indexed_reference_is_consistent():
               f"|d(head)/dt - v_ref| / |v_ref| {rel:.3f}, max speed / v_max {over:.3f}")
 
 
+def test_abrupt_ramps_are_steeper():
+    """abrupt_frac: the shortest ramps that a_max allows give clearly larger accelerations along the schedule."""
+    def max_decel(frac):
+        g, pos, q, off, axis, sym = _inputs(n=600, seed=11)
+        P = tg.TrajParams(v_max=0.4, bend_deg=0.0, rot_max_deg=0.0, n_seg_max=1, cone_deg=30.0, a_max=6.0,
+                          ramp_down=(0.15, 0.4), abrupt_frac=frac, spacing=0.0075, k_max=192)
+        out = tg.sample_motion_chunks(pos, q, off, axis, sym, VMIN, VMAX, P, generator=g)
+        f = out["feasible"]
+        nw = out["n_wp"][f]
+        sp = out["wp_vel"][f].norm(dim=-1)
+        t = tg.waypoint_times(out["wp_s"][f], out["wp_vel"][f], nw)
+        dv = sp[:, 1:] - sp[:, :-1]
+        dt = (t[:, 1:] - t[:, :-1]).clamp(min=1e-6)
+        k = torch.arange(1, sp.shape[1]).unsqueeze(0)
+        a = torch.where(k < nw.unsqueeze(1), -dv / dt, torch.zeros_like(dv))
+        return float(a.max(dim=1).values.mean())
+    gentle, abrupt = max_decel(0.0), max_decel(1.0)
+    assert abrupt > gentle + 1.0, (gentle, abrupt)  # short blocks already ramp fast; abrupt adds > 1 m/s^2
+    print(f"    mean max deceleration: ramps as drawn {gentle:.1f} m/s^2, shortest ramps {abrupt:.1f} m/s^2")
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:

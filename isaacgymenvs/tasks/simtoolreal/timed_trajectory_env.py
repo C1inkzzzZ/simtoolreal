@@ -47,6 +47,9 @@ TT_NAMES = [
     "cr_n", "cr_x", "cr_y", "cr_xx", "cr_xy", "cr_yy", "cs_n", "cs_x", "cs_y", "cf_n", "cf_x", "cf_y",
     "blocks_sampled", "blocks_infeasible", "blocks_started", "blocks_chained", "blocks_completed", "blocks_lost",
     "blocks_failed", "static_success", "static_fail",
+    # tracking by phase of the reference speed profile (README section 24): accelerating (a_ref > 1 m/s^2 along the
+    # path), steady (|a_ref| <= 1), decelerating (a_ref < -1): steps, |v - v_ref| (m/s) and lag (m) in each
+    "ph_n_acc", "ph_dv_acc", "ph_lag_acc", "ph_n_std", "ph_dv_std", "ph_lag_std", "ph_n_dec", "ph_dv_dec", "ph_lag_dec",
 ]
 TT = {k: i for i, k in enumerate(TT_NAMES)}
 
@@ -380,6 +383,12 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         c_slow = cr * (ref_speed < 0.22).float()
         c_fast = cr * (ref_speed > 0.28).float()
         end_done = static_success & (self.phase == END)
+        tau = self._tau()
+        dt = self.control_dt
+        a_ref = ((self._ref(tau + dt)["vel"] - self._ref((tau - dt).clamp(min=0.0))["vel"]) * tan).sum(-1) / (2 * dt)
+        dv_abs = (self.head_vel - v_ref).norm(dim=-1)
+        ph = {"acc": mv * (a_ref > 1.0).float(), "std": mv * (a_ref.abs() <= 1.0).float(),
+              "dec": mv * (a_ref < -1.0).float()}
         vals = {
             "steps_move": mv.sum(), "steps_hold": (is_hold & ~waiting).float().sum(), "steps_wait": waiting.float().sum(),
             "track_succ": track_succ.float().sum(), "sum_d": (kp_dist * mv).sum(), "sum_dv": (dv / speed_ref * mv).sum(),
@@ -401,6 +410,10 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
             "blocks_completed": (end_done & ~self.traj_lost).float().sum(), "blocks_lost": lost_now.float().sum(),
             "static_success": static_success.float().sum(),
         }
+        for name, m in ph.items():
+            vals[f"ph_n_{name}"] = m.sum()
+            vals[f"ph_dv_{name}"] = (m * dv_abs).sum()
+            vals[f"ph_lag_{name}"] = (m * lag).sum()
         idx = torch.tensor([TT[k] for k in vals], device=self.device)
         self._tt.index_add_(0, idx, torch.stack(list(vals.values())).float())
         # curriculum: tracking success over all scheduled moving steps (the remaining time of a lost block counts as
@@ -444,6 +457,12 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
             "static/success_rate": g["static_success"] / max(g["static_success"] + g["static_fail"], 1.0),
             "bonus/hold_per_step": g["bonus_hold"] / max(g["steps_hold"], 1.0),
         }
+        for name in ("acc", "std", "dec"):
+            n_p = max(g[f"ph_n_{name}"], 1.0)
+            st[f"traj/phase_{name}_share"] = g[f"ph_n_{name}"] / nm
+            st[f"traj/phase_{name}_dv"] = g[f"ph_dv_{name}"] / n_p
+            st[f"traj/phase_{name}_lag"] = g[f"ph_lag_{name}"] / n_p
+        st["traj/a_max"] = c["a_max"]
         for k, name in (("cs", "slow"), ("cf", "fast")):
             n_c = max(g[f"{k}_n"], 1.0)
             st[f"traj/cruise_{name}_ref_speed"] = g[f"{k}_x"] / n_c
@@ -485,6 +504,10 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
                 f"{st['traj/blocks_started']:.0f} done {st['traj/blocks_completed']:.0f} failed "
                 f"{st['traj/blocks_failed']:.0f} chained {st['traj/chained_frac']:.2f} infeasible "
                 f"{st['traj/infeasible_frac']:.2f} | moving steps {st['traj/frac_steps_moving']:.2f} | track rew/step "
-                f"{st['traj/rew_track_per_moving_step']:.2f}"
+                f"{st['traj/rew_track_per_moving_step']:.2f} | a_max {st['traj/a_max']:.1f} | accel/steady/decel "
+                f"share {st['traj/phase_acc_share']:.2f}/{st['traj/phase_std_share']:.2f}/{st['traj/phase_dec_share']:.2f}"
+                f" |dv| {st['traj/phase_acc_dv']:.3f}/{st['traj/phase_std_dv']:.3f}/{st['traj/phase_dec_dv']:.3f} m/s lag "
+                f"{st['traj/phase_acc_lag'] * 100:+.1f}/{st['traj/phase_std_lag'] * 100:+.1f}/"
+                f"{st['traj/phase_dec_lag'] * 100:+.1f} cm"
             )
         self.extras.update(self._vel_stats)

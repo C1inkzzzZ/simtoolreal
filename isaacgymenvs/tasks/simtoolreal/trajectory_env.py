@@ -105,9 +105,14 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             "sigma_v": tcfg.get("sigmaV", [1.0, 0.15]),
             "eps_v": tcfg.get("epsV", [0.6, 0.15]),
             "arm_speed_mult": tcfg.get("armSpeedMult", [1.5, 6.0]),
+            # speed-profile abruptness (README section 24): acceleration limit along the path, and the shortest
+            # speed-up / slow-down ramps as fractions of the block's path (short ramps = abrupt starts and stops)
+            "a_max": self._as_range(tcfg.get("aMax", 3.0)),
+            "ramp_up_min": self._as_range(tcfg.get("rampUpMin", 0.15)),
+            "ramp_down_min": self._as_range(tcfg.get("rampDownMin", 0.15)),
+            "abrupt_frac": self._as_range(tcfg.get("abruptFrac", 0.0)),
         }
         self.traj_fixed = dict(
-            a_max=float(tcfg.get("aMax", 3.0)),
             spacing=float(tcfg.get("spacing", 0.03)),
             k_max=int(tcfg.get("kMax", 48)),
             down_frac=float(tcfg.get("downFrac", 0.25)),
@@ -137,6 +142,11 @@ class SimToolRealTrajectory(SimToolRealVelocity):
     # ------------------------------------------------------------------------------------------------------------------
     # Setup
     # ------------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _as_range(v):
+        """A scalar setting is constant over the curriculum; a pair is (level 0, level 1)."""
+        return [float(v), float(v)] if isinstance(v, (int, float)) else [float(v[0]), float(v[1])]
+
     def _vel_apply_level(self):
         if not hasattr(self, "traj_ranges"):  # called by SimToolRealVelocity.__init__ before our attributes exist
             return super()._vel_apply_level()
@@ -146,7 +156,8 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.traj_params = TrajParams(
             v_max=c["v_max"], bend_deg=c["bend_deg"], rot_max_deg=c["rot_max_deg"],
             n_seg_max=max(1, int(round(c["n_seg_max"]))), cone_deg=c["cone_deg"], p_arc=c["p_arc"],
-            arc_max_deg=c["arc_max_deg"], **self.traj_fixed,
+            arc_max_deg=c["arc_max_deg"], a_max=c["a_max"], ramp_up=(c["ramp_up_min"], 0.6),
+            ramp_down=(c["ramp_down_min"], 0.4), abrupt_frac=c["abrupt_frac"], **self.traj_fixed,
         )
         self.pass_params = PassParams(eps_kp=c["eps_kp"], sigma_pos=c["sigma_pos"], sigma_v=c["sigma_v"],
                                       eps_v=c["eps_v"], v_floor=self.traj_v_floor, abandon_dist=self.traj_abandon,

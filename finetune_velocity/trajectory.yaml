@@ -38,9 +38,10 @@ timed:
   epsKp: [0.06, 0.01]        # tracking success: keypoint distance <= epsKp ...
   epsV: [0.4, 0.15]          # ... and |v - v_ref| < epsV max(|v_ref|, vFloor)
 # sampler constants (trajectory_goals.TrajParams)
-aMax: 3.0                   # m/s^2 along the path
-spacing: 0.03               # m between waypoints
-kMax: 48                    # waypoints per block at most
+spacing: 0.0075             # m between waypoints (was 0.03). The waypoints cap the realised acceleration at about
+                            # v^2 / (2 spacing): with 3 cm, abrupt ramps only reached ~2.4 m/s^2 (median max
+                            # deceleration at level 1); with 0.75 cm, 4.1 m/s^2 (README section 24)
+kMax: 192                   # waypoints per block at most (spacing is widened for longer blocks)
 downFrac: 0.5               # blocks (from a fresh set pose) whose start direction is steep downward; chained blocks use 0,
                             # so with chainProb 0.75 about 1/4 of blocks are fresh and ~12% of all blocks start downward
 volumeMargin: 0.10          # m the moving waypoints may leave the target volume (end stops stay inside)
@@ -48,8 +49,13 @@ minHeadZ: 0.58              # head center above this everywhere (table top ~0.53
 tries: 16                   # sampling attempts per block (smoke 2: 23-32% infeasible with 8)
 
 # (start, end) values, interpolated by the curriculum level in [0, 1]
-vMax: [0.3, 0.6]            # m/s, peak head speed limit of a block (start 0.3, not 0.35: at x3.45 the arm tops out at
-                            # ~0.33 m/s, README section 22; time-indexed references faster than that cannot be followed)
+vMax: [0.3, 0.4]            # m/s, peak head speed limit of a block. Up to 0.4 only (was 0.6): with the arm at x3.45 the
+                            # released policy tops out at ~0.33-0.36 m/s, and x6 made level-0 tracking much worse
+                            # (README section 24); faster goals cannot be followed by a time-indexed reference
+aMax: [3.0, 6.0]            # m/s^2 along the path: abrupt speed-ups and stops at higher levels (README section 24)
+abruptFrac: [0.0, 0.5]      # share of ramps (speed-up and slow-down separately) made as short as aMax allows
+rampUpMin: [0.15, 0.05]     # shortest speed-up ramp, as a fraction of the block's path
+rampDownMin: [0.15, 0.05]   # shortest slow-down ramp (short = strike-like stop)
 bendDeg: [0.0, 90.0]        # bend segments: curvature
 rotMaxDeg: [0.0, 150.0]     # bend segments: orientation change per segment
 nSegMax: [1, 6]             # segments per block: 1..nSegMax
