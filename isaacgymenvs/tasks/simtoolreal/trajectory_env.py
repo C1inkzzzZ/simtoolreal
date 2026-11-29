@@ -55,6 +55,10 @@ T_ACC_NAMES = [
     # stop-and-go check, over moving steps: speed along the path / goal speed, binned by the distance still to go to
     # the current waypoint (far > 2 cm, mid 1-2 cm, near < 1 cm), and its overall mean and mean square (-> CV)
     "sg_n_far", "sg_v_far", "sg_n_mid", "sg_v_mid", "sg_n_near", "sg_v_near", "sv_n", "sv_s", "sv_ss",
+    # arm-speed limit check: on moving steps, the share of arm action entries at |a| > 0.95 and the mean |a|
+    # (official control: joint targets move by at most armMovingAverage * dofSpeedScale * mult * dt per step); and the
+    # head speed along the path on slow (goal < 0.22 m/s) vs fast (goal > 0.28 m/s) cruise passes
+    "sat_move", "absa_move", "cs_n", "cs_x", "cs_y", "cf_n", "cf_x", "cf_y",
 ]
 DIAG_WINDOWS = (1, 3, 5)  # head-velocity windows compared at every pass (diagnostics only)
 for _w in DIAG_WINDOWS:
@@ -572,6 +576,13 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         for b in bins:
             sg += [b.sum(), (b * v_rel).sum()]
         vals = torch.cat([vals, torch.stack(sg + [mv.sum(), (mv * v_rel).sum(), (mv * v_rel * v_rel).sum()])])
+        a_arm = self.actions[:, :7].abs() if hasattr(self, "actions") else torch.zeros(self.num_envs, 7, device=self.device)
+        c_slow = cr * (x < 0.22).float()
+        c_fast = cr * (x > 0.28).float()
+        vals = torch.cat([vals, torch.stack([
+            (mv * (a_arm > 0.95).float().mean(-1)).sum(), (mv * a_arm.mean(-1)).sum(),
+            c_slow.sum(), (c_slow * x).sum(), (c_slow * y).sum(), c_fast.sum(), (c_fast * x).sum(), (c_fast * y).sum(),
+        ])])
         # the same passes judged with other velocity windows (diagnostics: how much of the error is jitter)
         diag = []
         for w in DIAG_WINDOWS:
@@ -642,6 +653,12 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             m2 = g["sv_ss"] / max(g["sv_n"], 1.0)
             st["traj/speed_rel_mean_moving"] = m1
             st["traj/speed_rel_cv_moving"] = math.sqrt(max(m2 - m1 * m1, 0.0)) / max(abs(m1), 1e-6)
+            st["traj/arm_action_saturation_moving"] = g["sat_move"] / max(g["steps_move"], 1.0)
+            st["traj/arm_action_abs_moving"] = g["absa_move"] / max(g["steps_move"], 1.0)
+            for k, nm in (("cs", "slow"), ("cf", "fast")):
+                n_c = max(g[f"{k}_n"], 1.0)
+                st[f"traj/cruise_{nm}_goal_speed"] = g[f"{k}_x"] / n_c
+                st[f"traj/cruise_{nm}_head_speed"] = g[f"{k}_y"] / n_c
             for w in DIAG_WINDOWS:
                 nw = max(g[f"n_w{w}"], 1.0)
                 st[f"traj/dv_rel_w{w}"] = g[f"sum_dv_w{w}"] / nw
@@ -682,6 +699,9 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                     f"{st['traj/v_perp_toward_path_cos']:.2f} | omega pen/step "
                     f"{st['traj/omega_penalty_per_moving_step']:.2f} | speed/goal by distance to wp far/mid/near "
                     f"{st['traj/speed_rel_far']:.2f}/{st['traj/speed_rel_mid']:.2f}/{st['traj/speed_rel_near']:.2f} "
-                    f"mean {st['traj/speed_rel_mean_moving']:.2f} CV {st['traj/speed_rel_cv_moving']:.2f}"
+                    f"mean {st['traj/speed_rel_mean_moving']:.2f} CV {st['traj/speed_rel_cv_moving']:.2f} | arm |a| "
+                    f"{st['traj/arm_action_abs_moving']:.2f} sat {st['traj/arm_action_saturation_moving']:.2f} | cruise "
+                    f"goal->head slow {st['traj/cruise_slow_goal_speed']:.2f}->{st['traj/cruise_slow_head_speed']:.2f} "
+                    f"fast {st['traj/cruise_fast_goal_speed']:.2f}->{st['traj/cruise_fast_head_speed']:.2f}"
                 )
         self.extras.update(self._vel_stats)

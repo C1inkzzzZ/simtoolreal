@@ -1293,3 +1293,42 @@ and it never jumps: when the goal advances, the shown pose is the same (f = 1 on
 Passing, success and the velocity terms still use the current waypoint; the lead (one spacing) does not depend on the
 commanded speed. Its effect on the released behaviour is checked first in deterministic play (~20 min), before any
 training.
+
+## 21. The official SimToolReal training setup, and what it means for velocity goals
+
+Sources: the paper's appendix (arXiv 2602.16863v2), `isaacgymenvs/cfg/task/SimToolReal.yaml`,
+`cfg/train/SimToolRealPPO.yaml` and `env.py` (`pre_physics_step`, `post_physics_step`).
+
+| | official setting |
+|---|---|
+| control | 60 Hz (sim 120 Hz) |
+| arm action | delta on the previous joint target, k = dofSpeedScale × dt = 1.5/60 = 0.025 rad per unit action, then EMA with α_arm = 0.1: target_t = target_{t−1} + α·k·a. So the arm joint targets move at most **α·k·60 = 0.15 rad/s** (× our arm multiplier) |
+| goals | first goal random in the workspace; then delta goals within 0.1 m and 90°; success = within ε for 10 (non-consecutive) steps; ε curriculum 7.5 cm → 1 cm |
+| deployment | goals from a human video, **downsampled to 3 Hz**, advanced when within 2 cm; nothing is timed |
+| reward | keypoint progress 200 × max(d* − d, 0), success bonus 1000, lifting, approach; arm penalty 0.03 × Σ\|q̇_arm\| |
+| perturbations | random object forces (paper: 5 N; config 20 × mass) and torques (0.5 Nm; 2 × mass), each env drawing a probability in [0.001, 0.1] per step; forceDecay 0, so each is a one-step kick |
+| delays / noise, resampled **every step** | action delay 0–3 steps; observation delay 0–3; object-pose delay 0–10 steps (up to 167 ms) plus 1 cm / 5° noise; joint-velocity noise 0.1 rad/s |
+| policy / RL | LSTM 1024 + MLP [1024, 1024, 512, 512], asymmetric critic, SAPG (6 blocks of 4096), 24576 envs, lr 1e-4, entropy 0.005, clip 0.1 |
+
+What this means for our velocity goals:
+1. **The released policy was never asked for speed.** Each goal is reached and held; goals in deployment come at 3 Hz
+   and wait for the tool. Moving through waypoints at a commanded speed is a new behaviour, not a refinement.
+2. **The arm is rate-limited.** At ×1.725 the joint targets move at most ~0.26 rad/s; with ~0.5–1 m from the joints to
+   the head that is roughly the speed range of our level-0 goals (0.18–0.35 m/s). If the policy is at that limit,
+   it cannot follow faster commands (cruise slope ~0) and its control is near bang-bang. v1 raised the multiplier up
+   to ×6 for exactly this reason; section 20 fixed it at ×1.725 to stop it changing with the level.
+3. **Every-step randomization was on in all pilots and in the "deterministic" play runs**: random kicks to the tool,
+   a random action delay resampled each step (so the executed action sequence is reshuffled), and an object pose that
+   is delayed by a random 0–10 steps and noisy each step. Deterministic play only removed the policy's sampling noise,
+   so section 20's conclusion that the surging is the policy's own behaviour was premature: these env-side effects
+   could produce much of the speed variation, the sideways velocity and the ~1.5 rad/s turning.
+4. Our `goal_velocity` observation uses the true head velocity, while the policy sees the tool pose delayed and noisy.
+   That is fine in simulation, but not deployable as is.
+
+Next tests, all deterministic play of the v3 checkpoint (~20 min each, no training), compared with job 24319251
+(randomization on, ×1.725):
+- `NODR=1`: per-step randomization off. If CV, omega and v_perp drop sharply, the measurements (and the penalties)
+  were dominated by the randomization, not by the policy.
+- `NODR=1 ARM=3.45`: also twice the arm speed limit. New diagnostics: arm action saturation (share of |a| > 0.95)
+  and head speed on slow (goal < 0.22 m/s) vs fast (> 0.28 m/s) cruise passes. If the fast passes reach a higher head
+  speed only with the higher limit, the arm limit caps the speed.
