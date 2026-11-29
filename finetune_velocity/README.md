@@ -1598,3 +1598,54 @@ and compared with the table above. If tracking improves (lost rate, track succes
 |dv|), the A100 run goes ahead; if it degrades or stays flat, the A100 job is cancelled before it starts.
 Not changed yet: the arm's exploration σ (≈ 1.3). Lowering it is the next candidate if the long pilot stays flat; it
 has not been tested, so it is not in the main run.
+
+## 26. Results of the main v4 run (`48_timed_a100_bounds`) and the 8-h pilot (`47_timed_long_bounds`)
+
+Both ended as planned: the A100 run (job 24322602) completed 3500 epochs in 4 h 58 min; the MIG pilot (job 24322601)
+stopped at its 8-h limit after 14786 epochs (a checkpoint every 250 epochs).
+
+**Training statistics** (sampled actions; 9 points from start to end):
+
+| A100 run 48 | start | end |
+|---|---|---|
+| curriculum level | 0 | 0 (never moved) |
+| track success | 0.163 | 0.233 (rising throughout) |
+| tracking reward / moving step | 4.82 | 5.15 |
+| \|dv\| decelerating | 0.141 m/s | 0.111 m/s |
+| arm saturation while moving | 0.555 | 0.529 |
+| lost rate | 0.055 | 0.049 |
+| bounds_loss | 90 | 1.0 |
+
+The 8-h pilot moved the same way, with more noise (tracking reward 4.62 → 5.05, decelerating |dv| 0.127 → 0.116,
+curriculum also at 0). With `bounds_loss_coef=0.01` the policy now improves steadily instead of only not degrading.
+
+**Deterministic play of the final checkpoint** (`last_48_timed_a100_bounds_ep_3500_rew__22123.84_.pth`, 384 envs,
+randomization off, 25 min each):
+
+| | level 0: untrained (sec. 24) | level 0: run 48 (24326287) | level 1: untrained (24320651) | level 1: run 48 (24326286) |
+|---|---|---|---|---|
+| track success | 0.67–0.76 | **0.80** | 0.05–0.06 | **0.116** |
+| lost rate | 0–0.06 | 0.015 | 0.37 | 0.39 |
+| d to the reference | 1.1–1.2 cm | 1.43 cm | 2.7–2.9 cm | 3.04 cm |
+| tracking reward / moving step | — | 6.94 | 1.92–2.09 | 2.31 |
+| \|dv\| accel / steady / decel, m/s | — | 0.051 / 0.034 / 0.050 | — / 0.066–0.086 / 0.125–0.163 | 0.079 / 0.071 / 0.140 |
+| arm saturation | ~0.8 (sec. 22) | **0.075** | — | 0.21 |
+| omega, rad/s | 0.70–0.78 | 0.63 | — | 1.33 |
+| static success | 0.95–0.97 | 0.97 | — | 0.92 |
+| cruise slope | 0.85–1.05 | 0.86 | — | 0.69 |
+| failed / started blocks | — | 40 / 1368 | — | 95 / 818 |
+
+(The level-0 baseline in section 24 was measured before the abrupt-ramp changes; level 0 itself has `aMax` 3 and no
+abrupt ramps in both, so it is close but not identical.)
+
+Conclusions:
+1. **The policy learned smooth speed control at the level it trained on.** At level 0 it tracks 80% of moving steps,
+   the velocity error is 0.03–0.05 m/s in every phase, and the arm is no longer driven bang-bang (saturation ~0.8 →
+   0.075). Static goals are unaffected (0.97).
+2. **It did not learn abrupt acceleration and deceleration.** The curriculum never left level 0, so abrupt ramps
+   (`aMax` 6, `abruptFrac` 0.5, short ramps) never appeared in training. At level 1 track success doubled
+   (0.06 → 0.12) and the tracking reward rose, but the lost rate (0.39) and the decelerating error (0.14 m/s, twice the
+   steady error) are unchanged. That is the capability the project is about.
+3. **Why the curriculum stuck:** it moves up on the training track success (≥ 0.5), which is measured with sampled
+   actions. With σ ≈ 1.3 the sampled rollouts reach only ~0.2 at level 0, while the same policy reaches 0.80
+   deterministically. The threshold can never be met (and 0.2 is also the move-down threshold).
