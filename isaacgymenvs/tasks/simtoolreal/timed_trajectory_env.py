@@ -33,10 +33,10 @@ from torch import Tensor
 from isaacgymenvs.tasks.simtoolreal.env import SimToolReal
 from isaacgymenvs.tasks.simtoolreal.trajectory_env import END, MOVE, PLAIN, SET, SimToolRealTrajectory
 from isaacgymenvs.tasks.simtoolreal.trajectory_goals import (
-    interpolate_reference, reference_segment, regression_stats, waypoint_times, windowed_velocity,
+    draw_block_levels, interpolate_reference, reference_segment, regression_stats, waypoint_times, windowed_velocity,
 )
 from isaacgymenvs.tasks.simtoolreal.velocity_env import SimToolRealVelocity
-from isaacgymenvs.tasks.simtoolreal.velocity_goals import quat_rotate_xyzw
+from isaacgymenvs.tasks.simtoolreal.velocity_goals import ScheduledCurriculum, quat_rotate_xyzw
 
 TT_NAMES = [
     "steps_move", "steps_hold", "steps_wait", "track_succ", "sum_d", "sum_dv", "sum_vpar", "sum_vperp", "sum_lag",
@@ -50,6 +50,9 @@ TT_NAMES = [
     # tracking by phase of the reference speed profile (README section 24): accelerating (a_ref > 1 m/s^2 along the
     # path), steady (|a_ref| <= 1), decelerating (a_ref < -1): steps, |v - v_ref| (m/s) and lag (m) in each
     "ph_n_acc", "ph_dv_acc", "ph_lag_acc", "ph_n_std", "ph_dv_std", "ph_lag_std", "ph_n_dec", "ph_dv_dec", "ph_lag_dec",
+    # per-block difficulty (README section 27): sum of the levels of started blocks; hard blocks (level >= hardLevel):
+    # started, lost, moving steps, tracking successes, decelerating steps and their |v - v_ref|
+    "blk_lv_sum", "blk_hard_started", "hard_lost", "hard_steps", "hard_track", "hard_dec_n", "hard_dec_dv",
 ]
 TT = {k: i for i, k in enumerate(TT_NAMES)}
 
@@ -67,6 +70,23 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         # curriculum ranges of the tracking terms (override the event-driven ones of the same names)
         self.tm_ranges = {dst: tm[src] for src, dst in (("sigmaPos", "sigma_pos"), ("sigmaV", "sigma_v"),
                                                         ("epsKp", "eps_kp"), ("epsV", "eps_v")) if src in tm}
+        # Curriculum (README section 27). mode "success": VelocityCurriculum on the training tracking success (v4 main
+        # run). mode "schedule": the upper limit L_max rises on a schedule with a lost-rate brake (ScheduledCurriculum).
+        # mixLevels: each block draws its own level in [0, L_max]; its shape (speeds, abrupt ramps, bends) and its
+        # tracking tolerances follow that level. A fixed level (evaluation) turns both off.
+        cur = dict(tcfg.get("curriculum", {}) or {})
+        fixed = cur.get("fixedLevel", None) is not None
+        self.tm_mix = bool(cur.get("mixLevels", False)) and not fixed
+        self.tm_level_grid = float(cur.get("levelGrid", 0.1))
+        self.tm_hard_level = float(cur.get("hardLevel", 0.6))
+        self._tm_sched = None
+        if str(cur.get("mode", "success")) == "schedule":
+            self._tm_sched = ScheduledCurriculum(
+                ramp_steps=int(cur.get("rampSteps", 22400)),
+                level=float(cur["fixedLevel"] if fixed else cur.get("initLevel", 0.0)),
+                lost_brake=float(cur.get("lostBrake", 0.25)), static_guard=float(cur.get("staticGuard", 0.5)),
+                check_every=int(cur.get("checkEvery", 160)), fixed=fixed,
+            )
         super().__init__(cfg, rl_device, sim_device, graphics_device_id, headless, virtual_screen_capture, force_render)
         assert len(self.tm_preview) == 1 + len(self.traj_preview), (
             f"timed.previewSteps {self.tm_preview} must have 1 + len(previewOffsets) = {1 + len(self.traj_preview)} "
@@ -77,6 +97,11 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         print(f"[trajectory] TIME-INDEXED: preview steps {self.tm_preview}, wPos {self.tm_w_pos}, wVel {self.tm_w_vel}, "
               f"omega penalty {self.tm_omega_pen}, curriculum min samples {self.tm_min_samples} moving steps, "
               f"ranges {self.tm_ranges}")
+        if self._tm_sched is not None:
+            sc = self._tm_sched
+            print(f"[trajectory] SCHEDULED curriculum: L_max {sc.level:.2f} -> 1 over {sc.ramp_steps} control steps, "
+                  f"lost brake {sc.lost_brake}, static guard {sc.static_guard}, check every {sc.check_every} steps; "
+                  f"mix levels {self.tm_mix} (grid {self.tm_level_grid}), hard blocks: level >= {self.tm_hard_level}")
 
     # ------------------------------------------------------------------------------------------------------------------
     # Setup
@@ -96,6 +121,13 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self._tt_block = torch.zeros(4, device=dev)  # tracking successes, scheduled moving steps, static succ, static total
         self._tcr_pool = [0.0] * 6
         self._tcr_last = (0.0, 0.0, 0.0)
+        # difficulty level of each env's current block (sets its shape and tracking tolerances)
+        self.traj_block_level = torch.full((n,), float(self._traj_curriculum.level), device=dev)
+
+    def _range_at(self, key: str, lv: Tensor) -> Tensor:
+        """Per-env value of a (level 0, level 1) range at the per-env levels lv."""
+        a, b = self._as_range(self.traj_ranges[key])
+        return a + (b - a) * lv
 
     # ------------------------------------------------------------------------------------------------------------------
     # Reference
@@ -156,7 +188,20 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
     # Goals
     # ------------------------------------------------------------------------------------------------------------------
     def _sample_blocks(self, sel: Tensor, chained: bool) -> Tensor:
-        ok = super()._sample_blocks(sel, chained)
+        if self.tm_mix and len(sel) > 0:
+            # each block draws its level in [0, L_max]; blocks of one level are sampled together
+            lv = draw_block_levels(len(sel), self._traj_curriculum.level, self.device, self.tm_level_grid)
+            base, oks = self.traj_params, []
+            for v in torch.unique(lv).tolist():
+                self.traj_params = self._traj_params_at(v)
+                o = SimToolRealTrajectory._sample_blocks(self, sel[lv == v], chained)
+                self.traj_block_level[o] = v
+                oks.append(o)
+            self.traj_params = base
+            ok = torch.cat(oks)
+        else:
+            ok = super()._sample_blocks(sel, chained)
+            self.traj_block_level[ok] = self._traj_curriculum.level
         self._tt[TT["blocks_sampled"]] += len(sel)
         self._tt[TT["blocks_infeasible"]] += len(sel) - len(ok)
         if len(ok) == 0:
@@ -176,6 +221,9 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self.traj_clock[ids] = 0
         self.traj_lost[ids] = False
         self.traj_idx[ids] = 0
+        lv = self.traj_block_level[ids]
+        self._tt[TT["blk_lv_sum"]] += lv.sum()
+        self._tt[TT["blk_hard_started"]] += (lv >= self.tm_hard_level - 1e-6).sum()
         self._set_goal(ids, self.traj_start_pos[ids], self.traj_start_quat[ids], torch.zeros(len(ids), 3,
                                                                                                device=self.device), MOVE)
 
@@ -264,7 +312,6 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         static_success = (self.near_goal_steps >= self.success_steps) & is_hold & ~waiting
 
         # TIMED: tracking of the reference while moving (the goal pose is the reference now, so kp_dist is its distance)
-        c = self.traj_cur
         ref = self._ref(tau)
         # the reference passed a waypoint: restarts the official per-goal timer (600 steps), as reaching a goal would;
         # long blocks (up to ~14 s at level 1) would otherwise time out
@@ -274,8 +321,10 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         v_ref = self._ref(tau_v)["vel"]  # reference velocity at the centre of the head-velocity window
         speed_ref = v_ref.norm(dim=-1).clamp(min=self.traj_v_floor)
         dv = (self.head_vel - v_ref).norm(dim=-1)
-        q_pos = torch.exp(-kp_dist / c["sigma_pos"])
-        q_v = torch.exp(-dv / (c["sigma_v"] * speed_ref))
+        # tracking tolerances of each env's own block level (equal to the global level without mixLevels)
+        lv = self.traj_block_level
+        q_pos = torch.exp(-kp_dist / self._range_at("sigma_pos", lv))
+        q_v = torch.exp(-dv / (self._range_at("sigma_v", lv) * speed_ref))
         r_track = (self.tm_w_pos * q_pos + self.tm_w_vel * q_v) * is_move
         rows = torch.arange(self.num_envs, device=self.device)
         domega = (self.object_angvel - self.traj_omega[rows, self.traj_idx]).norm(dim=-1)
@@ -284,7 +333,8 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         keypoint_rew = keypoint_rew * is_hold  # the progress term is for hold goals only
         lost_now = is_move & (kp_dist > self.traj_abandon)
         end_now = is_move & ((self.traj_clock + 1).float() * dt >= self.traj_T)
-        track_succ = is_move & (kp_dist <= c["eps_kp"]) & (dv < c["eps_v"] * speed_ref)
+        track_succ = (is_move & (kp_dist <= self._range_at("eps_kp", lv))
+                      & (dv < self._range_at("eps_v", lv) * speed_ref))
         self.traj_lost |= lost_now
 
         goal_advance = static_success | lost_now | end_now
@@ -410,6 +460,11 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
             "blocks_completed": (end_done & ~self.traj_lost).float().sum(), "blocks_lost": lost_now.float().sum(),
             "static_success": static_success.float().sum(),
         }
+        hard_m = self.traj_block_level >= self.tm_hard_level - 1e-6
+        hard = mv * hard_m.float()
+        vals.update({"hard_lost": (lost_now & hard_m).float().sum(), "hard_steps": hard.sum(),
+                     "hard_track": (track_succ.float() * hard).sum(), "hard_dec_n": (ph["dec"] * hard).sum(),
+                     "hard_dec_dv": (ph["dec"] * hard * dv_abs).sum()})
         for name, m in ph.items():
             vals[f"ph_n_{name}"] = m.sum()
             vals[f"ph_dv_{name}"] = (m * dv_abs).sum()
@@ -475,16 +530,41 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
                 self._tcr_last = (slope, corr, self._tcr_pool[0])
             self._tcr_pool = [0.0] * 6
         st["traj/cruise_speed_slope"], st["traj/cruise_speed_corr"], st["traj/cruise_steps"] = self._tcr_last
-        self._vel_stats = {k: v for k, v in st.items() if math.isfinite(v)}
+        # per-block difficulty (only for windows that contain such blocks / steps)
+        if g["blocks_started"] > 0:
+            st["traj/block_level_mean"] = g["blk_lv_sum"] / g["blocks_started"]
+            st["traj/hard_block_frac"] = g["blk_hard_started"] / g["blocks_started"]
+        if g["blk_hard_started"] > 0:
+            st["traj/hard_lost_rate"] = g["hard_lost"] / g["blk_hard_started"]
+        if g["hard_steps"] > 0:
+            st["traj/hard_track_success"] = g["hard_track"] / g["hard_steps"]
+        if g["hard_dec_n"] > 0:
+            st["traj/hard_dec_dv"] = g["hard_dec_dv"] / g["hard_dec_n"]
 
-        b = self._tt_block.cpu().tolist()
-        decision = self._traj_curriculum.decide(b[0], b[1], b[2], b[3], self._vel_step_count)
-        if decision is not None:
-            print(f"[trajectory] curriculum block: tracking success {b[0]:.0f}/{b[1]:.0f}, static {b[2]:.0f}/{b[3]:.0f} "
-                  f"-> {decision}, level {self._traj_curriculum.level:.2f}")
-            self._tt_block.zero_()
-            if decision in ("up", "down"):
+        if self._tm_sched is not None:
+            sc = self._tm_sched
+            sc.add(g["blocks_lost"], g["blocks_started"], g["static_success"], g["static_success"] + g["static_fail"])
+            old = self._traj_curriculum.level
+            decision = sc.update(self._vel_step_count)
+            if decision == "up":
+                self._traj_curriculum.level = sc.level
                 self._vel_apply_level()
+                if int(sc.level * 20 + 1e-6) != int(old * 20 + 1e-6):  # print every 0.05
+                    print(f"[trajectory] schedule: L_max {sc.level:.2f} at step {self._vel_step_count}")
+            elif decision == "brake":
+                print(f"[trajectory] schedule held at L_max {sc.level:.2f} (step {self._vel_step_count}): lost rate or "
+                      f"static success outside the brake limits")
+            st["traj/sched_braked"] = sc.braked
+        else:
+            b = self._tt_block.cpu().tolist()
+            decision = self._traj_curriculum.decide(b[0], b[1], b[2], b[3], self._vel_step_count)
+            if decision is not None:
+                print(f"[trajectory] curriculum block: tracking success {b[0]:.0f}/{b[1]:.0f}, static "
+                      f"{b[2]:.0f}/{b[3]:.0f} -> {decision}, level {self._traj_curriculum.level:.2f}")
+                self._tt_block.zero_()
+                if decision in ("up", "down"):
+                    self._vel_apply_level()
+        self._vel_stats = {k: v for k, v in st.items() if math.isfinite(v)}
 
         if self._vel_step_count % self.vel_print_every == 0:
             print(
@@ -509,5 +589,12 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
                 f" |dv| {st['traj/phase_acc_dv']:.3f}/{st['traj/phase_std_dv']:.3f}/{st['traj/phase_dec_dv']:.3f} m/s lag "
                 f"{st['traj/phase_acc_lag'] * 100:+.1f}/{st['traj/phase_std_lag'] * 100:+.1f}/"
                 f"{st['traj/phase_dec_lag'] * 100:+.1f} cm"
+                + (f" | mix: block level {st.get('traj/block_level_mean', float('nan')):.2f} hard share "
+                   f"{st.get('traj/hard_block_frac', float('nan')):.2f}, hard: track "
+                   f"{st.get('traj/hard_track_success', float('nan')):.2f} lost "
+                   f"{st.get('traj/hard_lost_rate', float('nan')):.2f} decel |dv| "
+                   f"{st.get('traj/hard_dec_dv', float('nan')):.3f} m/s"
+                   + (f" braked {self._tm_sched.braked}" if self._tm_sched is not None else "")
+                   if (self.tm_mix or self._tm_sched is not None) else "")
             )
         self.extras.update(self._vel_stats)

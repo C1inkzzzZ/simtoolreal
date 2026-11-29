@@ -153,18 +153,23 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         lv = self._traj_curriculum.level
         c = {k: lerp(v, lv) for k, v in self.traj_ranges.items()}
         self.traj_cur = c
-        self.traj_params = TrajParams(
-            v_max=c["v_max"], bend_deg=c["bend_deg"], rot_max_deg=c["rot_max_deg"],
-            n_seg_max=max(1, int(round(c["n_seg_max"]))), cone_deg=c["cone_deg"], p_arc=c["p_arc"],
-            arc_max_deg=c["arc_max_deg"], a_max=c["a_max"], ramp_up=(c["ramp_up_min"], 0.6),
-            ramp_down=(c["ramp_down_min"], 0.4), abrupt_frac=c["abrupt_frac"], **self.traj_fixed,
-        )
+        self.traj_params = self._traj_params_at(lv)
         self.pass_params = PassParams(eps_kp=c["eps_kp"], sigma_pos=c["sigma_pos"], sigma_v=c["sigma_v"],
                                       eps_v=c["eps_v"], v_floor=self.traj_v_floor, abandon_dist=self.traj_abandon,
                                       reach_dist=self.traj_reach_dist)
         self._vel_arm_mult = c["arm_speed_mult"]
         # the velocity env's own dict (used in its print / stats code paths) stays defined
         self.vel_cur = {k: lerp(v, lv) for k, v in self.vel_ranges.items()}
+
+    def _traj_params_at(self, lv: float) -> TrajParams:
+        """Sampler parameters of a block at difficulty level lv in [0, 1]."""
+        c = {k: lerp(v, lv) for k, v in self.traj_ranges.items()}
+        return TrajParams(
+            v_max=c["v_max"], bend_deg=c["bend_deg"], rot_max_deg=c["rot_max_deg"],
+            n_seg_max=max(1, int(round(c["n_seg_max"]))), cone_deg=c["cone_deg"], p_arc=c["p_arc"],
+            arc_max_deg=c["arc_max_deg"], a_max=c["a_max"], ramp_up=(c["ramp_up_min"], 0.6),
+            ramp_down=(c["ramp_down_min"], 0.4), abrupt_frac=c["abrupt_frac"], **self.traj_fixed,
+        )
 
     def _vel_alloc(self):
         super()._vel_alloc()

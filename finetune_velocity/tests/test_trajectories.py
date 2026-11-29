@@ -351,6 +351,45 @@ def test_abrupt_ramps_are_steeper():
     print(f"    mean max deceleration: ramps as drawn {gentle:.1f} m/s^2, shortest ramps {abrupt:.1f} m/s^2")
 
 
+def test_draw_block_levels():
+    """Per-block levels: on the 0.1 grid, within [0, L_max], spread over the whole range (README section 27)."""
+    g = torch.Generator().manual_seed(0)
+    lv = tg.draw_block_levels(20000, 0.73, "cpu", generator=g)
+    assert float(lv.min()) == 0.0 and float(lv.max()) <= 0.73 + 1e-6
+    on_grid = (lv * 10 - torch.round(lv * 10)).abs() < 1e-4
+    assert bool((on_grid | (lv == 0.73)).all())
+    assert abs(float(lv.mean()) - 0.73 / 2) < 0.03, float(lv.mean())
+    assert len(torch.unique(lv)) <= 9  # 0.0 .. 0.7 (and 0.73): few sampler calls per reset batch
+    assert bool((tg.draw_block_levels(100, 0.0, "cpu") == 0).all())  # L_max 0: every block at level 0 (as v4)
+
+
+def test_scheduled_curriculum():
+    """L_max rises linearly over ramp_steps, holds while the lost rate or static success is out of bounds."""
+    S = vg.ScheduledCurriculum
+    s = S(ramp_steps=1000, check_every=160)
+    ups = []
+    for step in range(16, 2001, 16):  # one stats window = 16 control steps
+        s.add(lost=1, started=20, static_success=9, static_total=10)
+        d = s.update(step)
+        if d == "up":
+            ups.append((step, round(s.level, 3)))
+    assert ups[0] == (160, 0.16) and ups[-1][1] == 1.0 and ups[-1][0] == 1120
+    s = S(ramp_steps=1000, check_every=160)
+    s.add(10, 20, 9, 10)
+    assert s.update(160) == "brake" and s.level == 0.0 and s.braked == 1  # lost rate 0.5 > 0.25
+    s.add(1, 20, 9, 10)
+    assert s.update(320) == "up" and abs(s.level - 0.16) < 1e-9  # a held period does not count
+    s.add(0, 20, 2, 10)
+    assert s.update(480) == "brake"  # static success 0.2 < 0.5
+    f = S(ramp_steps=1000, level=1.0, fixed=True)
+    f.add(0, 1, 1, 1)
+    assert f.update(10**6) is None and f.level == 1.0
+    t = S(ramp_steps=1000, level=0.5)
+    t.add(0, 10, 1, 1)
+    t.update(500)
+    assert abs(t.level - 0.75) < 1e-9
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:

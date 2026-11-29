@@ -146,6 +146,60 @@ class VelocityCurriculum:
         return "stay"
 
 
+@dataclass
+class ScheduledCurriculum:
+    """Upper difficulty limit that rises on a schedule (README section 27), for the timed trajectory task.
+
+    VelocityCurriculum moves on the training success rate, which is measured with sampled actions; in the v4 main run
+    the exploration noise kept it at ~0.2 while the same policy reached 0.80 deterministically, so the level never
+    left 0. Here the limit `level` (L_max) rises linearly from `start_level` to 1 over `ramp_steps` control steps.
+    Each block then draws its own level in [0, L_max] (trajectory_goals.draw_block_levels).
+
+    Brake: every `check_every` control steps, the lost rate of the blocks started in that period (a sampled-action
+    statistic that stays low, ~0.05, when tracking works) and the static success rate are checked; if the lost rate
+    is above `lost_brake` or static success below `static_guard`, the schedule does not advance for that period.
+    """
+
+    ramp_steps: int
+    level: float = 0.0
+    lost_brake: float = 0.25
+    static_guard: float = 0.5
+    check_every: int = 160
+    fixed: bool = False
+
+    def __post_init__(self):
+        self.level = float(min(max(self.level, 0.0), 1.0))
+        self.start_level = self.level
+        self.progress = 0.0  # share of the ramp done, in [0, 1]
+        self.last_check = 0
+        self.braked = 0  # periods in which the brake held the schedule
+        self._lost = self._started = self._static_succ = self._static_total = 0.0
+
+    def add(self, lost: float, started: float, static_success: float, static_total: float) -> None:
+        self._lost += lost
+        self._started += started
+        self._static_succ += static_success
+        self._static_total += static_total
+
+    def update(self, step_count: int) -> Optional[str]:
+        """Return None between checks, else 'up' (L_max moved), 'brake' (held) or 'stay' (already at 1)."""
+        if self.fixed or step_count - self.last_check < self.check_every:
+            return None
+        elapsed = step_count - self.last_check
+        self.last_check = step_count
+        lost_rate = self._lost / self._started if self._started > 0 else 0.0
+        static_rate = self._static_succ / self._static_total if self._static_total > 0 else 1.0
+        self._lost = self._started = self._static_succ = self._static_total = 0.0
+        if lost_rate > self.lost_brake or static_rate < self.static_guard:
+            self.braked += 1
+            return "brake"
+        if self.progress >= 1.0:
+            return "stay"
+        self.progress = min(1.0, self.progress + elapsed / max(self.ramp_steps, 1))
+        self.level = self.start_level + (1.0 - self.start_level) * self.progress
+        return "up"
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # Goal sampling
 # ----------------------------------------------------------------------------------------------------------------------

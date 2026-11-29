@@ -73,7 +73,17 @@ armSpeedMult: [3.45, 3.45]  # multiplies the arm joint-target speed. Constant (v
 
 curriculum:
   initLevel: 0.0
-  fixedLevel: null          # freeze (evaluation, ablations)
+  fixedLevel: null          # freeze (evaluation, ablations); also turns off mixLevels and the schedule
+  # timed task only (README section 27). "schedule": the upper limit L_max rises from initLevel to 1 over rampSteps
+  # control steps (16 per epoch); "success": the rules below (step / upThreshold / ...), as in the v4 main run, where
+  # the sampled-action success never reached upThreshold and the level stayed at 0
+  mode: schedule
+  rampSteps: 22400          # 40% of a 3500-epoch run (3500 x 16 x 0.4)
+  lostBrake: 0.25           # hold the schedule for a check period whose lost rate is above this (v4 run: ~0.05) ...
+  checkEvery: 160           # ... or whose static success is below staticGuard; checked every 160 control steps
+  mixLevels: true           # each block draws its level uniformly in [0, L_max] (rounded to levelGrid); the block's
+  levelGrid: 0.1            # shape and tracking tolerances follow that level
+  hardLevel: 0.6            # blocks at or above this level are reported separately (traj/hard_*)
   step: 0.05
   upThreshold: 0.5          # moving-waypoint success rate of a block
   downThreshold: 0.2

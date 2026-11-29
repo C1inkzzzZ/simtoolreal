@@ -519,3 +519,11 @@ def interpolate_reference(k: Tensor, f: Tensor, seg_dt: Tensor, start_pos: Tenso
     vn = vel.norm(dim=-1, keepdim=True)
     tan = torch.where(vn > 1e-4, vel / vn.clamp(min=1e-4), chord)
     return dict(pos=p0 + (p1 - p0) * gu, quat=quat_slerp_xyzw(q0, q1, g), head=head, vel=vel, tan=tan, k=k)
+
+
+def draw_block_levels(n: int, level_max: float, device, grid: float = 0.1,
+                      generator: Optional[torch.Generator] = None) -> Tensor:
+    """Difficulty level of each of n new blocks: uniform in [0, level_max], rounded to `grid` (so blocks can be sampled
+    in a few groups, one TrajParams per group) and never above level_max (README section 27)."""
+    u = torch.rand(n, device=device, generator=generator) * level_max
+    return (torch.floor(u / grid + 0.5) * grid).clamp(max=level_max)

@@ -12,7 +12,7 @@ given velocity.
 > goal sequences turned out to be dynamically inconsistent (section 13), so the current version, **v3**, uses smooth
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
-> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run (current).**
+> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run; section 26 its results; section 27 v4.1, the scheduled curriculum (current).**
 
 
 ### Overview of everything tried so far (details in the sections named)
@@ -32,6 +32,8 @@ deceleration and velocity changes at contact, none of which the released model w
 | v3.2 | Per-step randomization off, arm ×3.45; MIG pilots | Rushing persisted: with event-driven goals, arriving earlier always brings later rewards sooner | 22–23 |
 | v4 | Time-indexed reference: the goal follows a clock, reward for tracking position and velocity every step, preview 0.1/0.25/0.5 s; abrupt speed-up / slow-down ramps added | Untrained play: ~1.2 cm tracking, no lag, no rushing, cruise slope ~1; ×6 arm worse than ×3.45 | 23–24 |
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
+| v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
+| v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max] | Smoke test pending | 27 |
 
 Deferred: contact / force evaluation tasks in Isaac Gym (strike speed controllability, Leo's plate / nail / sweep
 definitions); a pose-only control run (only if v4 beats the released model on force tasks); higher top speeds.
@@ -1649,3 +1651,52 @@ Conclusions:
 3. **Why the curriculum stuck:** it moves up on the training track success (≥ 0.5), which is measured with sampled
    actions. With σ ≈ 1.3 the sampled rollouts reach only ~0.2 at level 0, while the same policy reaches 0.80
    deterministically. The threshold can never be met (and 0.2 is also the move-down threshold).
+
+## 27. v4.1: scheduled curriculum with per-block difficulty (`curriculum.mode: schedule`, `mixLevels`)
+
+**Why** (section 26): the level moved on the training tracking success, measured with sampled actions. With
+σ ≈ 1.3 that stays at ~0.2 while the policy reaches 0.80 deterministically, so the level never left 0 and abrupt
+acceleration / deceleration never appeared in training. Training longer would not fix it: the entropy (48.9) did
+not change in 3500 A100 epochs or in the 14786-epoch pilot, so the noise does not shrink; at the observed rate
+(+0.07 per 3500 epochs) reaching 0.5 would take ~13000 more epochs, and level 1 needs 20 such steps with tolerances
+tightening at each.
+
+**What changes** (timed task only; `finetune_velocity/trajectory.yaml`, `curriculum`):
+
+| | v4 (`mode: success`) | v4.1 (`mode: schedule`, `mixLevels: true`) |
+|---|---|---|
+| what moves | one level for all blocks, ±0.05 on the training tracking success (≥ 0.5 up, < 0.2 down) | an upper limit L_max, rising linearly from `initLevel` to 1 over `rampSteps` control steps (16 per epoch) |
+| brake | — | every `checkEvery` (160) steps: if the lost rate of that period is above `lostBrake` (0.25; ~0.05 in the v4 run) or static success below `staticGuard` (0.5), L_max does not advance for that period |
+| level of a block | the global level | drawn per block, uniform in [0, L_max], rounded to `levelGrid` (0.1) |
+| what the block level sets | — | the block's shape (speeds, `aMax`, abrupt ramps, bends, arcs, segments) **and** its tracking tolerances (`sigmaPos`, `sigmaV`, `epsKp`, `epsV`), so a block at level u is the same task as in a fixed-level evaluation at u |
+| evaluation (`fixedLevel`) | fixed level | unchanged: mixing and schedule are off, every block at the fixed level |
+
+Why mix instead of moving everything up: training keeps easy blocks (no forgetting of the level-0 skill) while the
+hard ones appear; with L_max = 1, about 45% of blocks are at level ≥ 0.6 (u ≥ 0.55 rounds to ≥ 0.6). Why a lost-rate brake: lost blocks are a
+sampled-action statistic that stays low when tracking works (~0.05 in the v4 run), so unlike tracking success it is
+not dominated by the exploration noise; it stops the schedule if the hard blocks become infeasible for the policy.
+The exploration σ is unchanged (one change at a time).
+
+**Code.** `velocity_goals.ScheduledCurriculum` (schedule and brake), `trajectory_goals.draw_block_levels`,
+`SimToolRealTrajectory._traj_params_at(level)`; in `SimToolRealTrajectoryTimed`: `traj_block_level` per env, blocks
+of one level sampled together (`_sample_blocks`), tolerances per env (`_range_at`). Tests: `test_draw_block_levels`,
+`test_scheduled_curriculum`.
+
+**New log items** (TensorBoard and the end of the `[trajectory]` line): `traj/level` is now L_max;
+`traj/block_level_mean`, `traj/hard_block_frac`, and for hard blocks (level ≥ `hardLevel`, 0.6):
+`traj/hard_track_success` (over their moving steps), `traj/hard_lost_rate`, `traj/hard_dec_dv` (|v − v_ref| while
+decelerating); `traj/sched_braked` (periods held). Lines `[trajectory] schedule: L_max ...` mark every 0.05.
+
+**Smoke test (MIG, 1 h)** from the v4 main run's final checkpoint, with the ramp shortened so that L_max reaches 1
+halfway (`rampSteps=16000`, ~1000 epochs):
+```bash
+python finetune_velocity/tests/test_trajectories.py   # first: CPU tests
+sbatch --export=ALL,NAME=50_sched_smoke,CKPT=runs/48_timed_a100_bounds/nn/last_48_timed_a100_bounds_ep_3500_rew__22123.84_.pth,NODR=1,EPOCHS=2000,EXTRA="train.params.config.bounds_loss_coef=0.01 task.env.trajectory.curriculum.rampSteps=16000" \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+```
+What to check: the schedule line at start-up and the L_max lines; few or no holds; lost rate and static success
+(overall and for hard blocks) do not collapse as L_max rises; fps close to the v4 pilots (~9k; blocks of up to 11
+levels are sampled separately). Then deterministic play of its last checkpoint at levels 0 and 1, against section
+26 (level 0: track success 0.80; level 1: 0.116, decelerating |dv| 0.140 m/s). A 1-h run is too short to show
+learning on the hard blocks; it checks that the mechanism works and nothing breaks. If it passes, the A100 run uses
+the default `rampSteps: 22400` (40% of 3500 epochs) from the same checkpoint.
