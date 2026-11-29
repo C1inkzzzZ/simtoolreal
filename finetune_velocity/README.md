@@ -12,7 +12,7 @@ given velocity.
 > goal sequences turned out to be dynamically inconsistent (section 13), so the current version, **v3**, uses smooth
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
-> v3 main run and the evaluation plan; section 20 has the v3 results and the current version, v3.1.**
+> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference).**
 
 ---
 
@@ -1374,3 +1374,74 @@ first lines; the play script now uses 384 envs):
 
 Go / no-go for the A100 run, as in section 20, now judged on the cruise slope (start ~0.4–0.6), the saturation share
 (start ~0.8; following the command needs it lower), the speed CV, and |dv|.
+
+## 23. v4: time-indexed reference (`--task timed`, `SimToolRealTrajectoryTimed`)
+
+**Why.** In the v3.2 pilots (`31_traj32_pilot`, `32_traj32_pilot_slide`; randomization off, ×3.45), 1300 epochs made
+the policy *faster*, not more accurate: v_par 1.43 → 1.63, slow cruise 0.20 → 0.32 m/s, |dv| 0.68 → 0.88, waypoint
+success 0.28 → 0.18. With event-driven waypoints, reaching each waypoint sooner brings every later reward sooner
+(the pass bonuses, the end stop's hold bonus and success, the next blocks), discounting favours early rewards, and
+fewer moving steps also means fewer penalty steps. The velocity penalties could not outweigh that. This is the
+official task's logic (reach each goal as fast as possible), which the released policy brings with it.
+
+**What changes** (only the moving part of a motion block; blocks, chaining, sampler, holds, curriculum class,
+windowed head velocity, arm multiplier ×3.45 and per-step randomization off all stay):
+
+| | event-driven (v3–v3.2) | time-indexed (v4) |
+|---|---|---|
+| when the goal moves on | when the tool reaches / crosses the waypoint | on a clock: the reference follows the sampler's own schedule, whatever the tool does |
+| the goal shown to the policy | the current waypoint pose | the reference pose now |
+| goal_lookahead / goal_preview | the waypoints 1 / 3 / 7 ahead | the reference 0.1 / 0.25 / 0.5 s ahead (`previewSteps: [6, 15, 30]`) |
+| reward while moving | bonus at each pass (+ v3.1 penalties) | every step: wPos exp(−d/σ_pos) + wVel exp(−\|v − v_ref\|/(σ_v max(\|v_ref\|, 0.1))), 5 + 5 at most |
+| official keypoint-progress term | on | off while moving (the reference moves) |
+| end of the moving part | the last waypoint passed | the scheduled end; then the end stop (official hold) |
+| tool falls behind | the goal waits | more than 15 cm (keypoint distance) off the reference = lost: the goal goes to the end stop, which cannot be completed before the scheduled end |
+| rushing | brings the next rewards sooner | gains nothing: the block lasts the same time; it only lowers the tracking reward |
+| dawdling | costs only velocity reward | lowers the tracking reward; 15 cm behind = lost |
+
+Details and why:
+- **Schedule** (`waypoint_times`): waypoint k is due at Σ Δs / mean(v_{k−1}, v_k), from rest at the block start. This
+  is exact for constant acceleration, and it is the timing the sampler's speed profile implies.
+- **Reference between waypoints** (`interpolate_reference`): the head follows a cubic Hermite curve through the
+  waypoints, with the waypoint velocities as tangents, so the reference head position and the reference velocity come
+  from the same curve (CPU test: |d(head)/dt − v_ref| / |v_ref| = 0.1% at level 0, 0.3% at level 1; linear
+  interpolation was 22% off). The orientation is slerped at the fraction of distance covered; the tool origin is
+  rebuilt from the reference head and orientation.
+- **Velocity term**: the windowed head velocity (3 steps) is compared with the reference velocity at the centre of
+  that window, so the window's 25 ms lag is not counted as error.
+- **Lost never pays**: the remaining scheduled steps of a lost block count as failed tracking steps for the
+  curriculum and earn nothing, and its end stop only starts counting at the scheduled end.
+- **Per-goal timer** (the official 600-step limit per goal): restarted whenever the reference passes a waypoint, as
+  reaching a goal would. Blocks last 1.5 s on average at level 0 (5.2 s at most) and 3.4 s at level 1 (up to ~14 s).
+- **Curriculum**: decided on the tracking success of scheduled moving steps (keypoint distance ≤ epsKp and
+  |v − v_ref| < epsV × max(|v_ref|, 0.1)), every 100k such steps; up at ≥ 0.5 with the static guard. Tracking ranges
+  (`timed:` in `trajectory.yaml`): σ_pos 5 → 1 cm, σ_v 0.5 → 0.15 (Leo: 0.5), epsKp 6 → 1 cm, epsV 0.4 → 0.15.
+- **Level-0 speed limit 0.3 m/s** (was 0.35): at ×3.45 the arm tops out at about 0.33 m/s (section 22), and a
+  time-indexed reference faster than the arm cannot be followed.
+- Inputs are the same as v3.1 (194 / 219), so the v3 checkpoint is widened exactly as before; goal_lookahead and
+  goal_preview change meaning (time-ahead instead of waypoints-ahead).
+
+**Relation to the project question.** This is how our model is trained; the comparison stays the released
+SimToolReal policy (pose goals, reached one after another, as in its paper) against ours on the same contact tasks.
+A pose-only policy trained with the same timed goals is an optional ablation (section 19's deferred control run).
+
+**Known open issue: the speed range at higher levels.** The curriculum raises v_max to 0.6 m/s, but at ×3.45 the
+released policy (which drives the arm saturated) reaches only ~0.33 m/s. Reaching 0.6 m/s needs roughly ×7. Whether to
+raise the multiplier (larger shift from the released policy's training) or cap the speed range is to be decided once
+the pilot shows the policy can track at level 0.
+
+**New log line** (`[trajectory] step ... (timed)`): track succ, lost rate, keypoint distance d to the reference, q_pos,
+q_v, |dv|/|v_ref|, v_par / v_perp (relative to the reference speed and direction), lag (along the reference direction,
++ = ahead) and lateral offset, head / reference speed, speed CV, arm action saturation, angular speed, v_perp
+translation / rotation, cruise slope and slow / fast cruise speeds, static success, blocks (started / done / failed /
+chained / infeasible), moving-step share, tracking reward per moving step.
+
+**Pilot** (MIG, from the v3 checkpoint, randomization off):
+```bash
+sbatch --export=ALL,NAME=33_timed_pilot,CKPT=runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth,NODR=1 \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+```
+What to look for: the first lines (critic warmup) give the starting point. Learning shows as track succ and q_v going
+up, |dv| and v_par → 1, lag shrinking, slow cruise speed approaching 0.2, saturation dropping, the cruise slope rising,
+and the lost rate staying low. If track succ already starts ≥ 0.5, the curriculum would rise without learning: then
+tighten epsV.

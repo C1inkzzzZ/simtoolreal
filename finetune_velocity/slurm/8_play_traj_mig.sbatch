@@ -14,6 +14,7 @@
 #SBATCH --mem=16G
 #SBATCH --time=00:25:00
 #SBATCH --output=logs/%x_%j.out
+# TASK: timed (default, time-indexed reference, README section 23) or trajectory (event-driven waypoints, v3)
 source finetune_velocity/slurm/_common.sh
 # 768 envs ran out of the 4.75 GB of a MIG slice after ~7 min in play mode (jobs 24319336 / 24319337): use 384
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -21,6 +22,6 @@ DR=""
 if [ -n "${NODR}" ]; then DR="--no-step-randomization"; fi
 if [ -n "${ARM}" ]; then DR="${DR} --arm-mult ${ARM}"; fi
 echo "play overrides: ${DR} ${EXTRA}"
-python finetune_velocity/launch_from_pretrained.py --task trajectory --num-envs ${ENVS:-384} --name ${NAME:-24_play} \
+python finetune_velocity/launch_from_pretrained.py --task ${TASK:-timed} --num-envs ${ENVS:-384} --name ${NAME:-24_play} \
     --checkpoint ${CKPT:?set CKPT} --play ${MODE} ${DR} \
     task.env.velocity.printEvery=400 task.env.trajectory.curriculum.fixedLevel=${LEVEL:-0.0} ${EXTRA}

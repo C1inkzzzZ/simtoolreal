@@ -433,3 +433,79 @@ def sliding_goal_fraction(head_pos: Tensor, wp_head: Tensor, prev_head: Tensor, 
     along = ((head_pos - wp_head) * wp_tan).sum(-1)
     ds = (wp_head - prev_head).norm(dim=-1).clamp(min=min_ds)
     return (1.0 + along / ds).clamp(0.0, 1.0)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Time-indexed reference (v4, README section 23): the moving part of a block is followed in time, not waypoint by
+# waypoint. Event-driven goals paid for rushing (the next goals came sooner); a clock does not.
+# ----------------------------------------------------------------------------------------------------------------------
+def waypoint_times(wp_s: Tensor, wp_vel: Tensor, n_wp: Tensor, v_min: float = 0.02) -> Tensor:
+    """Scheduled time (s, from the start of the block, at rest at s = 0) of every waypoint, (N, K).
+
+    dt_k = (s_k - s_{k-1}) / max((|v_{k-1}| + |v_k|) / 2, v_min), with s_{-1} = 0 and v_{-1} = 0. The mean of the two
+    speeds is exact for constant acceleration (v = sqrt(2 a s) from rest gives a mean of v / 2). Entries past the end
+    stop repeat the end stop's time.
+    """
+    speed = wp_vel.norm(dim=-1)
+    s_prev = torch.cat([torch.zeros_like(wp_s[:, :1]), wp_s[:, :-1]], dim=1)
+    v_prev = torch.cat([torch.zeros_like(speed[:, :1]), speed[:, :-1]], dim=1)
+    dt = (wp_s - s_prev).clamp(min=0.0) / (0.5 * (v_prev + speed)).clamp(min=v_min)
+    k = torch.arange(wp_s.shape[1], device=wp_s.device).unsqueeze(0)
+    dt = dt * (k < n_wp.unsqueeze(1)).float()
+    return torch.cumsum(dt, dim=1)
+
+
+def reference_segment(times: Tensor, n_wp: Tensor, tau: Tensor) -> Tuple[Tensor, Tensor, Tensor]:
+    """Where the reference is at time tau (N,): between waypoint k - 1 (the block start for k = 0) and waypoint k, at
+    time fraction f in [0, 1] of that segment, which lasts seg_dt seconds. Returns (k, f, seg_dt). Past the end stop:
+    k = n_wp - 1, f = 1."""
+    n, K = times.shape
+    j = torch.arange(K, device=times.device).unsqueeze(0)
+    valid = j < n_wp.unsqueeze(1)
+    k = ((times <= tau.unsqueeze(1)) & valid).sum(dim=1)
+    k = torch.minimum(k, n_wp - 1)
+    rows = torch.arange(n, device=times.device)
+    t_k = times[rows, k]
+    t_prev = torch.where(k > 0, times[rows, (k - 1).clamp(min=0)], torch.zeros_like(t_k))
+    seg_dt = (t_k - t_prev).clamp(min=1e-6)
+    f = ((tau - t_prev) / seg_dt).clamp(0.0, 1.0)
+    return k, f, seg_dt
+
+
+def interpolate_reference(k: Tensor, f: Tensor, seg_dt: Tensor, start_pos: Tensor, start_quat: Tensor,
+                          start_head: Tensor, wp_pos: Tensor, wp_quat: Tensor, wp_head: Tensor, wp_vel: Tensor,
+                          wp_tan: Tensor) -> dict:
+    """Reference between waypoint k - 1 (the block start, at rest, for k = 0) and waypoint k at time fraction f.
+
+    Head: cubic Hermite between the two waypoints with their velocities (x seg_dt) as end tangents, so the head
+    position and the head velocity come from the same curve (velocity = its time derivative, equal to the waypoint
+    velocities at both ends). Interpolating the position linearly instead would move the head at the segment's mean
+    speed along the chord, off the velocity reference by up to half the speed change and, on tight arcs, ~10 deg in
+    direction. Tool orientation: slerp at the fraction of distance covered, g = (s0 f + (s1 - s0) f^2 / 2) / mean speed.
+    Tool position: lerp at g (the env rebuilds it from the head and the orientation). Returns pose, head, velocity,
+    unit direction of motion, k."""
+    rows = torch.arange(k.shape[0], device=k.device)
+    kp = (k - 1).clamp(min=0)
+    first = (k == 0).unsqueeze(-1)
+    p0 = torch.where(first, start_pos, wp_pos[rows, kp])
+    q0 = torch.where(first, start_quat, wp_quat[rows, kp])
+    h0 = torch.where(first, start_head, wp_head[rows, kp])
+    v0 = torch.where(first, torch.zeros_like(start_pos), wp_vel[rows, kp])
+    p1, q1, h1, v1 = wp_pos[rows, k], wp_quat[rows, k], wp_head[rows, k], wp_vel[rows, k]
+    s0, s1 = v0.norm(dim=-1), v1.norm(dim=-1)
+    mean = 0.5 * (s0 + s1)
+    g = torch.where(mean > 1e-4, (s0 * f + 0.5 * (s1 - s0) * f * f) / mean.clamp(min=1e-4), f).clamp(0.0, 1.0)
+    gu = g.unsqueeze(-1)
+    fu = f.unsqueeze(-1)
+    T = seg_dt.unsqueeze(-1)
+    f2, f3 = fu * fu, fu * fu * fu
+    head = ((2 * f3 - 3 * f2 + 1) * h0 + (f3 - 2 * f2 + fu) * T * v0 + (-2 * f3 + 3 * f2) * h1
+            + (f3 - f2) * T * v1)
+    vel = ((6 * f2 - 6 * fu) * h0 / T + (3 * f2 - 4 * fu + 1) * v0 + (-6 * f2 + 6 * fu) * h1 / T
+           + (3 * f2 - 2 * fu) * v1)
+    seg = h1 - h0
+    seg_n = seg.norm(dim=-1, keepdim=True)
+    chord = torch.where(seg_n > 1e-6, seg / seg_n.clamp(min=1e-6), wp_tan[rows, k])
+    vn = vel.norm(dim=-1, keepdim=True)
+    tan = torch.where(vn > 1e-4, vel / vn.clamp(min=1e-4), chord)
+    return dict(pos=p0 + (p1 - p0) * gu, quat=quat_slerp_xyzw(q0, q1, g), head=head, vel=vel, tan=tan, k=k)

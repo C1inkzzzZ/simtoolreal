@@ -166,6 +166,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         self.traj_tan = torch.zeros(n, K, 3, device=dev)
         self.traj_tan[..., 0] = 1.0
         self.traj_head = torch.zeros(n, K, 3, device=dev)
+        self.traj_s = torch.zeros(n, K, device=dev)  # arc length of each waypoint from the block start
         self.traj_n = torch.ones(n, dtype=torch.long, device=dev)
         self.traj_idx = torch.zeros(n, dtype=torch.long, device=dev)
         self.traj_peak = torch.zeros(n, device=dev)  # commanded peak speed of the current block
@@ -318,7 +319,7 @@ class SimToolRealTrajectory(SimToolRealVelocity):
         if len(ok) == 0:
             return ok
         for name, buf in (("wp_pos", self.traj_pos), ("wp_quat", self.traj_quat), ("wp_vel", self.traj_vel),
-                          ("wp_tan", self.traj_tan), ("wp_head", self.traj_head)):
+                          ("wp_tan", self.traj_tan), ("wp_head", self.traj_head), ("wp_s", self.traj_s)):
             buf[ok] = out[name][feas]
         self.traj_n[ok] = out["n_wp"][feas]
         self.traj_idx[ok] = 0

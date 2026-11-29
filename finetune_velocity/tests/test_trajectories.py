@@ -233,6 +233,103 @@ def test_sliding_goal_fraction():
     assert torch.allclose(f, torch.tensor([0.0, 0.0, 0.5, 1.0]), atol=1e-6), f  # before, at prev (offset), mid, past
 
 
+def test_waypoint_times_and_reference_segment():
+    # constant acceleration from rest, a = 2 m/s^2: s_k = 0.03 (k + 1), v_k = sqrt(2 a s_k), t_k = sqrt(2 s_k / a)
+    a = 2.0
+    s = 0.03 * (torch.arange(5, dtype=torch.float32) + 1.0)
+    v = torch.zeros(5, 3)
+    v[:, 0] = (2 * a * s) ** 0.5
+    t = tg.waypoint_times(s.unsqueeze(0), v.unsqueeze(0), torch.tensor([5]))
+    assert torch.allclose(t[0], (2 * s / a) ** 0.5, atol=1e-5), t
+    # a block that ends at rest: the last segment's mean speed is v / 2; padding repeats the end time
+    v2 = v.clone()
+    v2[3] = 0.0
+    t2 = tg.waypoint_times(s.unsqueeze(0), v2.unsqueeze(0), torch.tensor([4]))
+    assert abs(t2[0, 3].item() - (t2[0, 2].item() + 0.03 / (0.5 * v2[2, 0].item()))) < 1e-5
+    assert t2[0, 4].item() == t2[0, 3].item()
+    times = t.expand(4, 5).clone()
+    n_wp = torch.tensor([5, 5, 5, 5])
+    tau = torch.tensor([0.0, 0.5 * t[0, 0].item(), 0.5 * (t[0, 1] + t[0, 2]).item(), 10.0])
+    k, f, sdt = tg.reference_segment(times, n_wp, tau)
+    assert k.tolist() == [0, 0, 2, 4]
+    assert abs(sdt[0].item() - t[0, 0].item()) < 1e-6 and abs(sdt[2].item() - (t[0, 2] - t[0, 1]).item()) < 1e-6
+    assert torch.allclose(f, torch.tensor([0.0, 0.5, 0.5, 1.0]), atol=1e-5), f
+
+
+def test_interpolate_reference():
+    # straight block along x from a start at rest; waypoints at 3, 6 cm with speeds 0.2, 0.3 m/s; the tool turns about z
+    K = 3
+    start_pos = torch.zeros(2, 3)
+    start_head = torch.tensor([[0.1, 0.0, 0.0]]).expand(2, 3).clone()
+    start_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]]).expand(2, 4).clone()
+    wp_pos = torch.zeros(2, K, 3)
+    wp_pos[:, :, 0] = torch.tensor([0.03, 0.06, 0.09])
+    wp_head = wp_pos.clone()
+    wp_head[:, :, 0] += 0.1
+    ang = torch.tensor([0.1, 0.2, 0.3])
+    wp_quat = vg.quat_from_axis_angle_xyzw(torch.tensor([[0.0, 0.0, 1.0]]).expand(K, 3), ang).unsqueeze(0)
+    wp_quat = wp_quat.expand(2, K, 4).clone()
+    wp_vel = torch.zeros(2, K, 3)
+    wp_vel[:, :, 0] = torch.tensor([0.2, 0.3, 0.0])
+    wp_tan = torch.zeros(2, K, 3)
+    wp_tan[:, :, 0] = 1.0
+    k = torch.tensor([0, 1])
+    f = torch.tensor([0.5, 0.25])
+    # segment durations of constant acceleration: 0.03 m at mean 0.1 m/s = 0.3 s, at mean 0.25 m/s = 0.12 s
+    sdt = torch.tensor([0.3, 0.12])
+    r = tg.interpolate_reference(k, f, sdt, start_pos, start_quat, start_head, wp_pos, wp_quat, wp_head, wp_vel, wp_tan)
+    # constant acceleration in a straight line: the Hermite head is exact: x = x0 + v0 t + (v1 - v0) t^2 / (2 dt)
+    # (from rest, 0 -> 0.2 m/s over 0.3 s, at 0.15 s: 0.0075 m; 0.2 -> 0.3 m/s over 0.12 s, at 0.03 s: 0.006375 m)
+    assert torch.allclose(r["head"][:, 0], torch.tensor([0.1075, 0.136375]), atol=1e-6), r["head"]
+    assert torch.allclose(r["pos"][:, 0], torch.tensor([0.0075, 0.036375]), atol=1e-6), r["pos"]
+    assert torch.allclose(r["vel"][:, 0], torch.tensor([0.1, 0.225]), atol=1e-6), r["vel"]
+    assert torch.allclose(r["tan"], wp_tan[:, 0], atol=1e-6)
+    ref_q = vg.quat_from_axis_angle_xyzw(torch.tensor([[0.0, 0.0, 1.0]]).expand(2, 3), torch.tensor([0.025, 0.12125]))
+    assert torch.allclose(r["quat"], ref_q, atol=1e-5)
+
+
+def test_time_indexed_reference_is_consistent():
+    """On sampled blocks, the time-indexed reference moves at its own velocity: d(head)/dt matches the interpolated
+    reference velocity, it ends at the end stop at the scheduled end, and it never exceeds the block's speed limit."""
+    for level in (0.0, 1.0):
+        g, pos, q, off, axis, sym = _inputs(n=400, seed=3)
+        P = _params(level)
+        out = tg.sample_motion_chunks(pos, q, off, axis, sym, VMIN, VMAX, P, generator=g)
+        f = out["feasible"]
+        m = int(f.sum())
+        start_pos, start_quat = pos[f], out["set_quat"][f]
+        start_head = start_pos + vg.quat_rotate_xyzw(start_quat, off[f])
+        nw = out["n_wp"][f]
+        times = tg.waypoint_times(out["wp_s"][f], out["wp_vel"][f], nw)
+        rows = torch.arange(m)
+        T = times[rows, nw - 1]
+        dt = 1.0 / 60
+        steps = int(float(T.max()) / dt) + 2
+        heads, vels = [], []
+        for i in range(steps):
+            tau = torch.full((m,), i * dt)
+            k, fr, sdt = tg.reference_segment(times, nw, tau)
+            r = tg.interpolate_reference(k, fr, sdt, start_pos, start_quat, start_head, out["wp_pos"][f], out["wp_quat"][f],
+                                         out["wp_head"][f], out["wp_vel"][f], out["wp_tan"][f])
+            heads.append(r["head"])
+            vels.append(r["vel"])
+        H = torch.stack(heads, dim=1)
+        V = torch.stack(vels, dim=1)
+        fd = (H[:, 2:] - H[:, :-2]) / (2 * dt)
+        t_grid = torch.arange(steps, dtype=torch.float32).unsqueeze(0) * dt
+        inside = (t_grid[:, 1:-1] < T.unsqueeze(1) - dt) & (t_grid[:, 1:-1] > dt)
+        err = (fd - V[:, 1:-1]).norm(dim=-1)[inside]
+        speed = V[:, 1:-1].norm(dim=-1)[inside]
+        rel = float(err.mean() / speed.mean())
+        assert rel < 0.03, rel  # the head and its velocity come from the same Hermite curve
+        end = out["wp_head"][f][rows, nw - 1]
+        assert (H[:, -1] - end).norm(dim=-1).max() < 1e-5
+        over = float(V.norm(dim=-1).max()) / P.v_max
+        assert over <= 1.1, over  # the Hermite curve may exceed the waypoint speeds slightly between waypoints
+        print(f"    level {level:.0f}: {m} blocks, duration mean {float(T.mean()):.2f} s max {float(T.max()):.2f} s, "
+              f"|d(head)/dt - v_ref| / |v_ref| {rel:.3f}, max speed / v_max {over:.3f}")
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:

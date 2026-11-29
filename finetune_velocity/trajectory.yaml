@@ -24,6 +24,19 @@ goalLeadWaypoints: 0        # while moving, show the waypoint this many ahead as
                             # Test for stop-and-go (README section 20): the official policy brakes at every goal it nears
 goalSlide: false            # while moving, the shown goal slides continuously ~one spacing ahead of the head instead of
                             # jumping 3 cm at every waypoint (README section 20)
+
+# Time-indexed reference (task `timed`, SimToolRealTrajectoryTimed, README section 23). The keys above still apply
+# (blocks, chaining, sampler, arm multiplier, velocity window, abandonDist, curriculum); the moving part follows a clock.
+timed:
+  previewSteps: [6, 15, 30]  # control steps ahead (0.1 / 0.25 / 0.5 s): goal_lookahead, then goal_preview
+  wPos: 5.0                  # per moving step: wPos exp(-d / sigmaPos) + wVel exp(-|v - v_ref| / (sigmaV max(|v_ref|, vFloor)))
+  wVel: 5.0
+  omegaPenalty: 0.0          # optional angular-velocity penalty (as denseOmegaPenalty); off, as in Leo's setup
+  minSamples: 100000         # curriculum decisions every 100k scheduled moving steps
+  sigmaPos: [0.05, 0.01]     # m (keypoint distance to the reference pose)
+  sigmaV: [0.5, 0.15]        # fraction of the reference speed (Leo: 0.5)
+  epsKp: [0.06, 0.01]        # tracking success: keypoint distance <= epsKp ...
+  epsV: [0.4, 0.15]          # ... and |v - v_ref| < epsV max(|v_ref|, vFloor)
 # sampler constants (trajectory_goals.TrajParams)
 aMax: 3.0                   # m/s^2 along the path
 spacing: 0.03               # m between waypoints
@@ -35,7 +48,8 @@ minHeadZ: 0.58              # head center above this everywhere (table top ~0.53
 tries: 16                   # sampling attempts per block (smoke 2: 23-32% infeasible with 8)
 
 # (start, end) values, interpolated by the curriculum level in [0, 1]
-vMax: [0.35, 0.6]           # m/s, peak head speed limit of a block
+vMax: [0.3, 0.6]            # m/s, peak head speed limit of a block (start 0.3, not 0.35: at x3.45 the arm tops out at
+                            # ~0.33 m/s, README section 22; time-indexed references faster than that cannot be followed)
 bendDeg: [0.0, 90.0]        # bend segments: curvature
 rotMaxDeg: [0.0, 150.0]     # bend segments: orientation change per segment
 nSegMax: [1, 6]             # segments per block: 1..nSegMax

@@ -51,12 +51,15 @@ TASKS = {
                      state=["goal_velocity", "velocity_phase"]),
     "trajectory": dict(name="SimToolRealTrajectory", obs=["goal_velocity", "goal_lookahead", "goal_preview"],
                        state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress", "goal_preview"]),
+    # time-indexed trajectory goals (README section 23): same inputs, different meaning of lookahead / preview
+    "timed": dict(name="SimToolRealTrajectoryTimed", obs=["goal_velocity", "goal_lookahead", "goal_preview"],
+                  state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress", "goal_preview"]),
 }
 
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--task", default="static", choices=["static", "velocity", "trajectory"])
+    p.add_argument("--task", default="static", choices=["static", "velocity", "trajectory", "timed"])
     p.add_argument("--config", default="pretrained_policy/config.yaml")
     p.add_argument("--checkpoint", default="pretrained_policy/model.pth",
                    help="released checkpoint (velocity: widened automatically, or pass an already widened one)")
@@ -116,7 +119,7 @@ def configure_task(cfg, task: str):
     env = cfg.task.env
     env.velocity = OmegaConf.load(os.path.join(HERE, "velocity.yaml"))
     sizes = dict(EXTRA_SIZES)
-    if task == "trajectory":
+    if task in ("trajectory", "timed"):
         env.trajectory = OmegaConf.load(os.path.join(HERE, "trajectory.yaml"))
         sizes["goal_preview"] = EXTRA_SIZES["goal_lookahead"] * len(env.trajectory.get("previewOffsets", []) or [])
     cfg.task.name = t["name"]
@@ -192,7 +195,7 @@ def main():
     args = parse_args()
     assert args.num_envs % NUM_SAPG_BLOCKS == 0, f"--num-envs must be a multiple of {NUM_SAPG_BLOCKS}"
     assert args.name.split("_")[0].isdigit(), "--name must start with digits and '_' (e.g. 00_ft)"
-    velocity = args.task in ("velocity", "trajectory")
+    velocity = args.task in ("velocity", "trajectory", "timed")
 
     cfg = read_cfg_omegaconf(config_path=args.config, device="cuda:0")
     cfg = merge_cfg_with_default_config(cfg)
@@ -257,7 +260,7 @@ def main():
             OmegaConf.update(cfg, f"task.env.{k}", v, force_add=True)
         print("per-step randomization off (forces, torques, delays, object-pose noise, joint-velocity noise)")
     if args.arm_mult is not None:
-        assert args.task == "trajectory", "--arm-mult is for the trajectory task"
+        assert args.task in ("trajectory", "timed"), "--arm-mult is for the trajectory tasks"
         cfg.task.env.trajectory.armSpeedMult = [args.arm_mult, args.arm_mult]
 
     for item in args.overrides:
@@ -271,7 +274,7 @@ def main():
     if velocity:
         print(f"obsList {list(cfg.task.env.obsList)}\nstateList {list(cfg.task.env.stateList)}")
         print("velocity cfg:\n" + OmegaConf.to_yaml(cfg.task.env.velocity))
-        if args.task == "trajectory":
+        if args.task in ("trajectory", "timed"):
             print("trajectory cfg:\n" + OmegaConf.to_yaml(cfg.task.env.trajectory))
 
     if not args.play:
