@@ -14,6 +14,28 @@ given velocity.
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
 > v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run (current).**
 
+
+### Overview of everything tried so far (details in the sections named)
+
+The comparison baseline throughout is the **released SimToolReal model**; the question is whether adding goal
+velocities makes the policy better at force tasks (e.g. hammering), which need abrupt acceleration, abrupt
+deceleration and velocity changes at contact, none of which the released model was trained on.
+
+| Version | What it tried | Result | Sections |
+|---|---|---|---|
+| v1 | Half of the goals become velocity goals (a lead-in point, then a strike point to pass at a given velocity); velocity inputs added by zero-weight widening; from the released model, A100, 6000 epochs | Velocity success 0.18 → 0.45, curriculum never left level 0; mainly direction errors (~33°); static success 0.89 | 1–9 |
+| v2 | Denser reward, faster arm (×1.95), from v1, 3500 epochs | Velocity success 0.45–0.48, level 0.10; DexToolBench 95.4% vs released 92.4% (no forgetting) | 10–12, 18 |
+| diagnosis | Where does the lateral offset come from? | The lead-in/strike goal sequences are dynamically inconsistent → move to smooth trajectories | 13 |
+| v3 | Smooth random trajectories, a velocity at every waypoint; the goal moves on when the tool reaches a waypoint (event-driven); from v2, A100, 3500 epochs | Stuck at level 0.05, waypoint success 0.45; the velocity input was not used (cruise slope ~0); the tool rushed (speed 1.0 → 1.23 × goal) | 14–20 |
+| v3.1 | 3-step velocity window, per-step velocity penalty, preview of later waypoints, lead / sliding goal options; MIG pilots | No learning; the jitter hypothesis was mostly wrong | 20 |
+| review | Official training setup (paper, repo), deterministic play runs | Per-step domain randomization caused about half the sideways velocity; the arm speed limit capped speed; the released policy drives the arm saturated (bang-bang) ~80% of the time | 21–22 |
+| v3.2 | Per-step randomization off, arm ×3.45; MIG pilots | Rushing persisted: with event-driven goals, arriving earlier always brings later rewards sooner | 22–23 |
+| v4 | Time-indexed reference: the goal follows a clock, reward for tracking position and velocity every step, preview 0.1/0.25/0.5 s; abrupt speed-up / slow-down ramps added | Untrained play: ~1.2 cm tracking, no lag, no rushing, cruise slope ~1; ×6 arm worse than ×3.45 | 23–24 |
+| v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
+
+Deferred: contact / force evaluation tasks in Isaac Gym (strike speed controllability, Leo's plate / nail / sweep
+definitions); a pose-only control run (only if v4 beats the released model on force tasks); higher top speeds.
+
 ---
 
 ## 1. Approach
