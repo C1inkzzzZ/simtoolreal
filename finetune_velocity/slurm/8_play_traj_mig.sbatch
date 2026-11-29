@@ -15,6 +15,8 @@
 #SBATCH --time=00:25:00
 #SBATCH --output=logs/%x_%j.out
 source finetune_velocity/slurm/_common.sh
+# 768 envs ran out of the 4.75 GB of a MIG slice after ~7 min in play mode (jobs 24319336 / 24319337): use 384
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 DR=""
 if [ -n "${NODR}" ]; then
   DR="task.env.forceScale=0.0 task.env.torqueScale=0.0 task.env.useActionDelay=False task.env.useObsDelay=False \
@@ -22,6 +24,6 @@ if [ -n "${NODR}" ]; then
 fi
 if [ -n "${ARM}" ]; then DR="${DR} task.env.trajectory.armSpeedMult=[${ARM},${ARM}]"; fi
 echo "play overrides: ${DR} ${EXTRA}"
-python finetune_velocity/launch_from_pretrained.py --task trajectory --num-envs 768 --name ${NAME:-24_play} \
+python finetune_velocity/launch_from_pretrained.py --task trajectory --num-envs ${ENVS:-384} --name ${NAME:-24_play} \
     --checkpoint ${CKPT:?set CKPT} --play ${MODE} \
     task.env.velocity.printEvery=400 task.env.trajectory.curriculum.fixedLevel=${LEVEL:-0.0} ${DR} ${EXTRA}
