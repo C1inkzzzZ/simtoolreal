@@ -1700,3 +1700,42 @@ levels are sampled separately). Then deterministic play of its last checkpoint a
 26 (level 0: track success 0.80; level 1: 0.116, decelerating |dv| 0.140 m/s). A 1-h run is too short to show
 learning on the hard blocks; it checks that the mechanism works and nothing breaks. If it passes, the A100 run uses
 the default `rampSteps: 22400` (40% of 3500 epochs) from the same checkpoint.
+
+### 27.1 Smoke test result (`50_sched_smoke`, job 24326526)
+
+Mechanism: L_max rose as scheduled and reached 1 at ~epoch 1000; the mean block level then stayed at 0.50 (uniform
+in [0, 1]). The brake never held the ramp; at L_max = 1 the lost rate (0.235–0.238) was close to `lostBrake`, and
+18 periods were above it after the ramp had finished (counted, no effect). Speed: 5548 fps vs 7192 for pilot 43
+(−23%, the per-level sampler calls; on the A100 the larger batches should amortize this; at −23% a 3500-epoch run
+takes ~6.2 h, within the 8-h limit).
+
+Training statistics, 8 equal segments of the 2000 epochs:
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| L_max | 0.12 | 0.37 | 0.62 | 0.87 | 1 | 1 | 1 | 1 |
+| lost rate | 0.045 | 0.081 | 0.135 | 0.191 | 0.235 | 0.237 | 0.238 | 0.237 |
+| hard lost rate | 0.307 | 0.334 | 0.362 | 0.395 | 0.409 | 0.384 | 0.372 | 0.393 |
+| hard track success | 0.049 | 0.042 | 0.031 | 0.031 | 0.032 | 0.030 | 0.032 | 0.033 |
+| hard decelerating \|dv\|, m/s | 0.154 | 0.157 | 0.158 | 0.161 | 0.162 | 0.164 | 0.165 | 0.161 |
+| static success | 0.919 | 0.901 | 0.886 | 0.879 | 0.871 | 0.866 | 0.858 | 0.863 |
+
+The overall numbers fall because the task gets harder (segments 1–4); in segments 5–8 the task is fixed and they are
+flat. Hard blocks show no learning yet (~1000 epochs at full mix, ~12 M frames — too short, as expected).
+
+Deterministic play of the last checkpoint (`last_50_sched_smoke_ep_2000_rew__12563.4_.pth`) against run 48:
+
+| | level 0: run 48 | level 0: smoke (24326894) | level 1: run 48 | level 1: smoke (24326893) |
+|---|---|---|---|---|
+| track success | 0.801 | 0.776 | 0.116 | 0.101 |
+| lost rate | 0.015 | 0.035 | 0.392 | 0.434 |
+| d | 1.43 cm | 1.40 cm | 3.04 cm | 2.97 cm |
+| tracking reward / moving step | 6.94 | 6.90 | 2.31 | 2.26 |
+| \|dv\| accel / steady / decel, m/s | 0.051 / 0.034 / 0.050 | 0.046 / 0.038 / 0.057 | 0.079 / 0.071 / 0.140 | 0.085 / 0.075 / 0.138 |
+| static success | 0.972 | 0.933 | 0.923 | 0.870 |
+| failed / started blocks | 40 / 1368 (2.9%) | 70 / 1013 (6.9%) | 95 / 818 (11.6%) | 104 / 522 (20%) |
+
+Tracking quality at level 0 is kept (track success −0.025, same velocity errors). Robustness is a little worse at
+both levels: static success −0.04 to −0.05 and about twice as many failed blocks (a block fails when its episode ends
+before it finishes: the object fell or the goal timed out). Whether this is the transition to a harder task mix or a
+lasting loss can only be told by a longer run; the A100 run's checkpoints are checked for it.
