@@ -29,6 +29,55 @@
 
 暂缓的工作：在 Isaac Gym 里做接触 / 施力的评估任务（击打速度的可控性，参考 Leo 的 plate / nail / sweep 定义）；只用位姿的对照训练（只有 v4 在施力任务上胜过官方模型时才做）；更高的最高速度。
 
+
+### 交接：当前进度和如何继续（请先读这一节）
+
+**东西在哪。** 在 Zaratan 上：`cd ~/scratch.cmsc848x/simtoolreal && source .venv/bin/activate`；分支 `trajectory-goals`（提交作业前先 `git pull`）。代码和文档都在 repo 里；模型和日志只在 Zaratan 上（`runs/`、`logs/`，不在 git 里）。
+
+**模型**（每个版本都从上一个版本的模型开始，只有 v1 是从官方模型开始）：
+
+| 版本 | 模型文件 | 是什么 |
+|---|---|---|
+| v1 | `runs/20_vel_ft_v1/nn/last_20_vel_ft_v1_ep_6000_rew__8364.4_.pth` | 速度目标（助跑点 + 击打点），第 1–9 节 |
+| v2 | `runs/31_vel_ft_v2/nn/last_31_vel_ft_v2_ep_3500_rew__10311.79_.pth` | 更密集的奖励、更快的手臂；DexToolBench 95.4%（第 18 节） |
+| v3 | `runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth` | 按事件推进的平滑轨迹（第 14–20 节） |
+| v4 | `runs/48_timed_a100_bounds/nn/last_48_timed_a100_bounds_ep_3500_rew__22123.84_.pth` | 按时间推进的参考轨迹 + bounds 修复；只训练了 level 0（第 23–26 节） |
+| **v4.1（最新）** | `runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth` | 按时间推进的课程 + 每条轨迹单独抽取难度（第 27–28 节） |
+
+`runs/<name>/nn/<name>.pth`（没有 `last_` 前缀）是 rl_games 按“奖励最高”存的模型；任务变难后奖励会下降，所以它是训练早期的模型。请用 `last_<name>_ep_<N>_...` 这些文件。
+
+**现在的进度**（第 28 节）：v4.1 能很好地跟踪平滑的参考轨迹（level 0：跟踪成功率 0.80，d 1.3 cm，静止成功率 0.96），在 level 1 上也有小幅进步（丢失率 0.39 → 0.37，d 3.0 → 2.7 cm）。但 level 1 的减速段速度误差（0.14 m/s，是匀速段的两倍）在所有版本里都没有改善，而急减速正是项目需要的能力。所有对比的基线都是官方 SimToolReal 模型；接触 / 施力的评估任务还没做（第 19 节）。
+
+**待选的方向**（都还没开始；第 28 节）：
+1. 按阶段给跟踪奖励加权：减速步只占运动步的约 3%，所以只占约 3% 的奖励。提高加速 / 减速步的权重（比如让它们占约 25%）。改动小，能直接检验这个假设。
+2. 让每条轨迹里有更多速度变化（走走停停、多个巡航速度），让减速步变多。需要改轨迹生成器。
+3. 降低手臂的探索噪声 σ（≈ 1.3，比动作范围还宽；训练中从未变化）。
+4. 训练速度：v4.1 的训练速度只有 v4 的一半（按难度分组调用采样器，第 28 节），所以 3500 个 epoch 的 A100 训练 8 小时跑不完（只跑了 2785 个）。不管选哪个方向都需要。
+
+**运行之前要知道的：**
+- v4 之后的每次训练都在 `EXTRA` 里传 `train.params.config.bounds_loss_coef=0.01`（它不在配置文件里），并设 `NODR=1`（关闭每步随机化）。没有 bounds 修复，模型训练 250 个 epoch 就会变差（第 25 节）。
+- 启动大约要 15 分钟，日志里才会出现 `override` 那几行；先确认它们，再等结果。
+- 训练统计用的是随机采样的动作（σ ≈ 1.3），看起来比模型实际水平差很多（level 0：约 0.2 对 0.80）。判断一个模型要看确定性运行。
+- 1 小时的 MIG 试跑（约 2500 万帧）只能看出有没有东西坏掉，看不出模型有没有学到（第 25 节）。
+- 作业怎么结束的，用 `sacct -j <id> --format=JobID,JobName%15,State,Elapsed,ExitCode -X` 查。
+
+**命令**（作业日志在 `logs/`；把 `<...>` 换成实际值）：
+```bash
+CK=runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+# 从最新模型开始的 1 小时 MIG smoke test
+sbatch --export=ALL,NAME=<run name>,CKPT=$CK,NODR=1,EPOCHS=2000,EXTRA="train.params.config.bounds_loss_coef=0.01 <其他覆盖项>" \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+# A100 训练（24576 个环境，最多 3500 个 epoch，8 小时上限）
+sbatch --export=ALL,NAME=<run name>,CKPT=$CK,NODR=1,EXTRA=train.params.config.bounds_loss_coef=0.01 \
+    finetune_velocity/slurm/6_train_traj_a100.sbatch
+grep -E "^override|SCHEDULED" logs/traj_ft_<job id>.out        # 约 15 分钟后（试跑的日志是 logs/traj_pilot_<job id>.out）
+# level 1 和 level 0 的确定性运行（各 25 分钟，384 个环境）
+for L in 1.0 0.0; do sbatch --export=ALL,NAME=<name>_L${L},CKPT=<checkpoint>,NODR=1,LEVEL=${L} finetune_velocity/slurm/8_play_traj_mig.sbatch; done
+python finetune_velocity/tools/summarize_play.py <job id 1> <job id 2>   # 确定性运行日志的平均值
+python finetune_velocity/tools/summarize_tb.py <run name>                # 训练曲线，分 8 段
+python finetune_velocity/tests/test_trajectories.py                      # CPU 测试（15 个）
+```
+
 ---
 
 ## 1. 总体思路

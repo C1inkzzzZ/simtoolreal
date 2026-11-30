@@ -38,6 +38,68 @@ deceleration and velocity changes at contact, none of which the released model w
 Deferred: contact / force evaluation tasks in Isaac Gym (strike speed controllability, Leo's plate / nail / sweep
 definitions); a pose-only control run (only if v4 beats the released model on force tasks); higher top speeds.
 
+
+### Handoff: current state and how to continue (read this first)
+
+**Where things are.** On Zaratan: `cd ~/scratch.cmsc848x/simtoolreal && source .venv/bin/activate`; branch
+`trajectory-goals` (run `git pull` before submitting jobs). Code and docs are in the repo; checkpoints and logs are
+only on Zaratan (`runs/`, `logs/`; not in git).
+
+**Checkpoints** (each version starts from the one above it, except v1 from the released model):
+
+| Version | Checkpoint | What it is |
+|---|---|---|
+| v1 | `runs/20_vel_ft_v1/nn/last_20_vel_ft_v1_ep_6000_rew__8364.4_.pth` | velocity goals (lead-in + strike), sections 1–9 |
+| v2 | `runs/31_vel_ft_v2/nn/last_31_vel_ft_v2_ep_3500_rew__10311.79_.pth` | denser reward, faster arm; DexToolBench 95.4% (sec. 18) |
+| v3 | `runs/40_traj_v1/nn/last_40_traj_v1_ep_3500_rew__20736.18_.pth` | event-driven smooth trajectories (sec. 14–20) |
+| v4 | `runs/48_timed_a100_bounds/nn/last_48_timed_a100_bounds_ep_3500_rew__22123.84_.pth` | time-indexed reference, bounds fix; level 0 only (sec. 23–26) |
+| **v4.1 (latest)** | `runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth` | scheduled curriculum with per-block difficulty (sec. 27–28) |
+
+`runs/<name>/nn/<name>.pth` (no `last_` prefix) is rl_games' best-reward checkpoint; once the task gets harder the
+reward falls, so it is an early one. Use the `last_<name>_ep_<N>_...` files.
+
+**Where it stands** (sec. 28): v4.1 tracks smooth references well (level 0: track success 0.80, d 1.3 cm, static
+0.96) and improved a little at level 1 (lost 0.39 → 0.37, d 3.0 → 2.7 cm). The decelerating velocity error at
+level 1 (0.14 m/s, twice the steady error) has not improved in any version, and abrupt deceleration is the
+capability the project needs. The comparison baseline throughout is the released SimToolReal model; contact / force
+evaluation tasks are not built yet (sec. 19).
+
+**Open options** (none started; sec. 28):
+1. Weight the tracking reward by phase: decelerating steps are ~3% of moving steps, so they carry ~3% of the reward.
+   Give accelerating / decelerating steps more weight (e.g. so that they carry ~25%). Small change, tests that
+   hypothesis directly.
+2. More speed changes per trajectory (stop-and-go, several cruise speeds), so there are more decelerating steps.
+   Needs sampler changes.
+3. Lower the arm's exploration σ (≈ 1.3, wider than the action range; never changed by training).
+4. Speed: v4.1 trains at half the speed of v4 (per-level sampler calls, sec. 28), so a 3500-epoch A100 run does not
+   fit in 8 h (2785 epochs did). Needed whichever option is chosen.
+
+**Things to know before running anything:**
+- Every v4+ run passes `train.params.config.bounds_loss_coef=0.01` in `EXTRA` (it is not in a config file) and
+  `NODR=1` (per-step randomization off). Without the bounds fix the policy gets worse within 250 epochs (sec. 25).
+- Start-up takes ~15 min before the `override` lines appear in the log; check them before waiting for results.
+- Training statistics use sampled actions (σ ≈ 1.3) and read much worse than the policy is (level 0: ~0.2 vs 0.80).
+  Judge a checkpoint by deterministic play.
+- A 1-h MIG pilot (~25 M frames) shows whether something breaks, not whether the policy learns (sec. 25).
+- Check how a job ended with `sacct -j <id> --format=JobID,JobName%15,State,Elapsed,ExitCode -X`.
+
+**Commands** (job logs go to `logs/`; replace `<...>`):
+```bash
+CK=runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+# 1-h MIG smoke test from the latest checkpoint
+sbatch --export=ALL,NAME=<run name>,CKPT=$CK,NODR=1,EPOCHS=2000,EXTRA="train.params.config.bounds_loss_coef=0.01 <more overrides>" \
+    finetune_velocity/slurm/7_pilot_traj_mig.sbatch
+# A100 run (24576 envs, up to 3500 epochs, 8-h limit)
+sbatch --export=ALL,NAME=<run name>,CKPT=$CK,NODR=1,EXTRA=train.params.config.bounds_loss_coef=0.01 \
+    finetune_velocity/slurm/6_train_traj_a100.sbatch
+grep -E "^override|SCHEDULED" logs/traj_ft_<job id>.out        # after ~15 min (pilots: logs/traj_pilot_<job id>.out)
+# deterministic play at levels 1 and 0 (25 min each, 384 envs)
+for L in 1.0 0.0; do sbatch --export=ALL,NAME=<name>_L${L},CKPT=<checkpoint>,NODR=1,LEVEL=${L} finetune_velocity/slurm/8_play_traj_mig.sbatch; done
+python finetune_velocity/tools/summarize_play.py <job id 1> <job id 2>   # means over the play logs
+python finetune_velocity/tools/summarize_tb.py <run name>                # training curves in 8 segments
+python finetune_velocity/tests/test_trajectories.py                      # CPU tests (15)
+```
+
 ---
 
 ## 1. Approach
