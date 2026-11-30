@@ -33,7 +33,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 | Time-indexed reference: the goal follows a clock, reward for tracking position and velocity every step, preview 0.1/0.25/0.5 s; abrupt speed-up / slow-down ramps added | Untrained play: ~1.2 cm tracking, no lag, no rushing, cruise slope ~1; ×6 arm worse than ×3.45 | 23–24 |
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
-| v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max] | Smoke test pending | 27 |
+| v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 
 Deferred: contact / force evaluation tasks in Isaac Gym (strike speed controllability, Leo's plate / nail / sweep
 definitions); a pose-only control run (only if v4 beats the released model on force tasks); higher top speeds.
@@ -1739,3 +1739,36 @@ Tracking quality at level 0 is kept (track success −0.025, same velocity error
 both levels: static success −0.04 to −0.05 and about twice as many failed blocks (a block fails when its episode ends
 before it finishes: the object fell or the goal timed out). Whether this is the transition to a harder task mix or a
 lasting loss can only be told by a longer run; the A100 run's checkpoints are checked for it.
+
+## 28. Results of the v4.1 A100 run (`52_v41_a100`, job 24327001)
+
+Started from run 48's final checkpoint with the 27 settings (`rampSteps` 22400). It stopped at the 8-h limit after
+2785 of 3500 epochs: **half the speed of run 48** (348 vs 700 epochs/h; the per-level sampler calls and longer,
+harder blocks cost far more on the A100 than the −23% measured on MIG). L_max reached 1 at epoch ~1400, so
+~1400 epochs ran at the full mix. The brake never held (lost rate 0.233–0.240 < 0.25).
+
+Training statistics, segments 5–8 (L_max = 1, the task no longer changes): static success 0.911 / 0.909 / 0.912 /
+0.911 (stable, unlike the smoke test); hard track success 0.045 → 0.053 (rising); hard lost rate 0.379–0.385
+(flat); hard decelerating |dv| 0.163 → 0.160 m/s (almost flat).
+
+Deterministic play of `last_52_v41_a100_ep_2250_rew_15055.737.pth` (the latest saved checkpoint):
+
+| | level 0: run 48 | level 0: smoke | level 0: v4.1 ep 2250 (24330831) | level 1: run 48 | level 1: smoke | level 1: v4.1 ep 2250 (24330830) |
+|---|---|---|---|---|---|---|
+| track success | 0.801 | 0.776 | 0.805 | 0.116 | 0.101 | 0.120 |
+| lost rate | 0.015 | 0.035 | 0.017 | 0.392 | 0.434 | **0.369** |
+| d | 1.43 cm | 1.40 cm | **1.28 cm** | 3.04 cm | 2.97 cm | **2.71 cm** |
+| tracking reward / moving step | 6.94 | 6.90 | 7.06 | 2.31 | 2.26 | **2.46** |
+| \|dv\| accel / steady / decel, m/s | 0.051 / 0.034 / 0.050 | 0.046 / 0.038 / 0.057 | 0.044 / 0.034 / 0.052 | 0.079 / 0.071 / 0.140 | 0.085 / 0.075 / 0.138 | 0.072 / 0.072 / **0.139** |
+| static success | 0.972 | 0.933 | 0.962 | 0.923 | 0.870 | 0.934 |
+| failed blocks | 2.9% | 6.9% | 3.9% | 11.6% | 20% | 10.1% |
+
+Conclusions:
+1. The smoke test's loss of robustness was a transition: with longer training static success and failures are back
+   near run 48 at both levels, and level-0 tracking is as good or slightly better (d 1.43 → 1.28 cm).
+2. Level 1 improved modestly: lost rate 0.39 → 0.37, d 3.04 → 2.71 cm, tracking reward +6%.
+3. **The decelerating error did not move** (0.140 → 0.139 m/s, still twice the steady error). The capability the
+   project is about is still not learned.
+4. A likely reason: decelerating steps are only ~3% of moving steps (`accel/steady/decel share` 0.03 / 0.94 / 0.03
+   in every play log), so their tracking errors carry ~3% of the tracking reward. Mixing in hard blocks put abrupt
+   ramps into training, but each block still spends most of its time cruising.
