@@ -1834,3 +1834,70 @@ Conclusions:
 4. A likely reason: decelerating steps are only ~3% of moving steps (`accel/steady/decel share` 0.03 / 0.94 / 0.03
    in every play log), so their tracking errors carry ~3% of the tracking reward. Mixing in hard blocks put abrupt
    ramps into training, but each block still spends most of its time cruising.
+
+## 29. Force-task evaluation in Isaac Gym (design, not implemented yet)
+
+**Why.** The project asks whether velocity information makes the policy better at tasks that apply force. So far the
+versions were judged on tracking statistics (e.g. the decelerating error); this evaluation measures force tasks
+directly, for the released SimToolReal model, v4 and v4.1, before any further training changes.
+
+**Source of the tasks.** Leo's `pose-velocity` repo (`tasks.py`, `TaskCfg`): plate, nail, sweep, slice,
+slice_tomato, flick, in MuJoCo with a UR5e + LEAP hand and the tool welded to the palm; target forces are calibrated
+per episode by rolling out an IK reference follower from saved simulator states. None of that carries over directly
+(different robot and simulator, a free tool that must be grasped, no state save / restore in Isaac Gym), so the task
+definitions are kept and the environment, measurements and calibration are rebuilt here.
+
+**Base.** The DexToolBench Isaac Gym harness (`dextoolbench/eval_isaacgym.py`): real hammer meshes (`claw_hammer`,
+`mallet_hammer`), the tool starts on the table and the policy grasps it, then follows goals — the same conditions as
+SimToolReal's training and deployment, already run for the released model and v2 (section 18).
+
+**Phase 1: plate and nail** (closest to hammering). Sweep later; slice, tomato and flick not planned (weaker link to
+force, hardest physics).
+
+**Episode.**
+1. The hammer lies on the table; the policy grasps and lifts it (no weld).
+2. A strike reference trace (head position, tool orientation, head velocity per control step) is built: raise into a
+   windup, swing down an arc, a straight run-in at constant impact speed v* through the contact point, a short
+   follow-through, retract (geometry after Leo's: windup radius 0.35 m, straight run-in 8 cm).
+3. The plate, or the nail in its block, is placed with its struck point at the trace's contact point. Both are fixed
+   actors with a force sensor, as the table already has (`withTableForceSensor`). The nail can be driven: a prismatic
+   joint held by joint friction (as Leo's 80 N friction hold), so its driven depth is a direct physical outcome.
+4. Each policy receives the trace in its own way (below); the episode ends shortly after first contact, on a drop, or
+   at a time limit.
+
+**Goals per policy.**
+- Released SimToolReal model (pose goals only): the trace subsampled into pose goals, advanced when within 1 cm (the
+  DexToolBench protocol). A pose-only policy tends to stop at the last goal, which is the contact pose, so a second
+  variant puts the last goal 2 cm beyond the surface (the strike "goes through"); both are reported.
+- v4 / v4.1: the trace as the time-indexed reference with velocities (a new "external reference" mode of the timed
+  task; the trace replaces the sampled blocks).
+
+**Impact speeds v\* in 0.2–0.4 m/s**: v4.1 was trained up to 0.4 m/s (`vMax` [0.3, 0.4] at arm ×3.45); faster strikes
+can be added later as an out-of-distribution set.
+
+**Metrics** (per strike; force-type metrics are the core, since the project is about applying force):
+- **Impulse** J: the fixture's contact force summed over the first steps after contact (× step time). The success
+  criterion: |J − J\*| < 15% J\* (Leo's force tolerance), and for the nail the face within 1.2 cm of its axis at
+  first contact.
+- **Peak contact force** per control step (reported; see the limitation below).
+- **Nail driven depth.**
+- Contact speed along the normal vs v\*; hit location; tool orientation at contact; drops; time-outs.
+
+**Target impulse J\*.** Leo calibrates the target force per episode with follower rollouts from saved simulator states;
+Isaac Gym has no state save / restore and no IK follower for this arm. Instead: v\* is drawn per episode; every strike
+of every policy logs (contact speed, J); a single impulse-vs-speed curve is fitted to all strikes pooled (impact
+physics is close to linear in speed); J\* = fit(v\*). The curve is a property of the hammer, grip and fixture, not of
+one policy, so pooling does not favour either; per-policy fits are reported to check that. (A scripted IK strike for
+calibration is possible later.)
+
+**Limitation: force resolution.** The simulation runs at 120 Hz (60 Hz control, 2 substeps): one step (8.3 ms) is
+longer than Leo's whole impact window (6 ms), so a peak force is not resolved and depends on the step. Impulse
+(force × time) is far less sensitive to that, so it is the success metric.
+
+**Validation before evaluating policies.**
+1. Measurement: drop a box of known mass onto the plate at known speeds; the measured impulse must match m·Δv (this
+   checks how Isaac Gym reports contact forces with substeps). Push the nail with known forces to check the friction
+   hold.
+2. The strike trace: replayed kinematically (the tool moved along it without the robot), the contact point, normal
+   and timing are where intended.
+3. A small MIG run of the released model and v4.1 on each task before the full evaluation.
