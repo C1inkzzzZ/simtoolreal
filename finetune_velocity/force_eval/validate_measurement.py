@@ -58,7 +58,7 @@ def make_sim(substeps: int):
     sp.physx.default_buffer_size_multiplier = 25.0
     sp.physx.max_gpu_contact_pairs = 8 * 1024 * 1024
     sp.physx.contact_collection = gymapi.ContactCollection(0)  # as SimToolReal
-    sim = gym.create_sim(0, 0, gymapi.SIM_PHYSX, sp)
+    sim = gym.create_sim(0, -1, gymapi.SIM_PHYSX, sp)  # graphics device -1: headless (compute nodes have no Vulkan)
     assert sim is not None, "create_sim failed"
     return gym, sim
 
