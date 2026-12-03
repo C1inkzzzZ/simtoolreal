@@ -1,0 +1,229 @@
+"""Force-task evaluation, step 3: one policy strikes the force gauge or the nail (README section 29).
+
+Every env runs one episode: the DexToolBench hammer starts on the table (swing_down start pose, as DexToolBench), the
+policy grasps it, brings it to the strike's top pose and strikes the fixture under the contact point P at the
+commanded speed v*. All envs in one run use the same v*; run once per v*.
+
+  pose policies (task SimToolReal, the released model): the strike as fixed pose goals (strike.pose_goals),
+      --beyond 0.02 puts the last goal 2 cm past the surface
+  timed policies (SimToolRealTrajectoryTimed, v4 / v4.1): the strike as the time-indexed reference with velocities
+
+Per env (logs to <out>/<name>.json): did it reach the top pose (start the strike), the first contact after that, the
+face position there (offset from P), the face's normal speed just before it, the gauge impulse over 50 / 100 / 300 ms
+from contact (J = -K*sum(x)*dt - C*(x_end - x_start), section 29.1), the peak gauge force within 100 ms, the
+sustained push 0.2-0.5 s after contact, the nail's driven depth, drops. Success against a target impulse is scored
+afterwards over all runs (summarize_strike_eval.py), once the impulse-speed curve is fitted (section 29).
+
+    python finetune_velocity/force_eval/run_strike_eval.py --name released_gauge_v0.3 --config pretrained_policy/config.yaml \
+        --checkpoint pretrained_policy/model.pth --hammer mallet_hammer --fixture gauge --speed 0.3
+"""
+# isort: off
+from isaacgym import gymapi  # noqa: F401  (must precede torch)
+from deployment.isaac.isaac_env import create_env_from_cfg, merge_cfg_with_default_config
+import torch
+# isort: on
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from omegaconf import OmegaConf
+
+from deployment.rl_player import RlPlayer
+from deployment.rl_player_utils import read_cfg_omegaconf
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import strike as st  # noqa: E402
+
+TABLE_Z = 0.38  # as DexToolBench
+TABLE_TOP = TABLE_Z + 0.15
+EVAL_TASK = {"SimToolReal": "SimToolRealStrikeEval", "SimToolRealTrajectoryTimed": "SimToolRealTrajectoryTimedStrikeEval"}
+GAUGE_M = 0.5
+DT = 1.0 / 60.0
+WINDOWS = {"J50": 3, "J100": 6, "J300": 18}
+
+
+def timed_reference(tr: dict) -> dict:
+    """The swing of a strike trace as a timed-task block: the start (top pose, at rest) and one waypoint per control
+    step after it until the reference comes to rest below the surface."""
+    first = int(np.argmax(tr["phase"] != "hold"))
+    last = int(np.where((tr["phase"] == "swing") | (tr["phase"] == "through"))[0][-1])
+    idx = np.arange(first + 1, last + 1)
+    head = tr["head"][idx]
+    s = np.cumsum(np.linalg.norm(np.diff(np.concatenate([tr["head"][first:first + 1], head]), axis=0), axis=1))
+    vel = tr["head_vel"][idx]
+    vel[-1] = 0.0  # the end stop is at rest
+    tan = np.where(np.linalg.norm(vel, axis=1, keepdims=True) > 1e-6, vel, np.array([0.0, 0.0, -1.0]))
+    tan = tan / np.linalg.norm(tan, axis=1, keepdims=True)
+    return {"start_pos": tr["obj_pos"][first].tolist(), "start_quat": tr["obj_quat"][first].tolist(),
+            "wp_pos": tr["obj_pos"][idx].tolist(), "wp_quat": tr["obj_quat"][idx].tolist(), "wp_vel": vel.tolist(),
+            "wp_tan": tan.tolist(), "wp_head": head.tolist(), "wp_s": s.tolist(),
+            "wp_time": ((idx - first) * tr["dt"]).tolist(), "contact_time": float(tr["hit_idx"] - first) * tr["dt"]}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--hammer", default="mallet_hammer", choices=list(st.HAMMERS))
+    ap.add_argument("--fixture", default="gauge", choices=["gauge", "nail"])
+    ap.add_argument("--speed", type=float, default=0.3)
+    ap.add_argument("--beyond", type=float, default=0.0, help="pose policies: last goal this far past the surface")
+    ap.add_argument("--hold", type=float, default=2.0, help="nail hold force (N)")
+    ap.add_argument("--K", type=float, default=900.0, help="gauge stiffness (N/m)")
+    ap.add_argument("--envs", type=int, default=64)
+    ap.add_argument("--seconds", type=float, default=20.0)
+    ap.add_argument("--out", default="evals/strike")
+    ap.add_argument("--extra", nargs="*", default=[], help="more key=value config overrides")
+    args = ap.parse_args()
+    device = "cuda"
+
+    hm = st.HAMMERS[args.hammer]
+    tr = st.make_strike(args.hammer, v_star=args.speed)
+    P = tr["contact"]
+    start_pose = json.loads((st.REPO / "dextoolbench/trajectories/hammer" / args.hammer / "swing_down.json")
+                            .read_text())["start_pose"]
+    start_pose[2] += 0.03  # DexToolBench's z_offset
+
+    cfg = read_cfg_omegaconf(config_path=args.config, device=device)
+    cfg = merge_cfg_with_default_config(cfg)
+    base_task = cfg.task_name
+    assert base_task in EVAL_TASK, f"no strike evaluation for task {base_task}"
+    kind = "pose" if base_task == "SimToolReal" else "timed"
+    OmegaConf.set_struct(cfg, False)
+    C = 2 * math.sqrt(args.K * GAUGE_M)
+    strike_cfg = {"fixture": args.fixture, "contact": P.tolist(), "K": args.K, "C": C, "hold": args.hold,
+                  "head_offset": [hm.head_x, 0.0, 0.0]}
+    if kind == "pose":
+        goals = st.pose_goals(tr, beyond=args.beyond)
+    else:
+        strike_cfg["ref"] = timed_reference(tr)
+        goals = st.pose_goals(tr)[:1]  # the top pose: the block's set pose
+    cfg.task.env.strikeEval = strike_cfg
+    cfg.task_name = EVAL_TASK[base_task]
+    cfg.task.name = EVAL_TASK[base_task]
+
+    overrides = {
+        "task.env.resetPositionNoiseX": 0.0, "task.env.resetPositionNoiseY": 0.0, "task.env.resetPositionNoiseZ": 0.0,
+        "task.env.randomizeObjectRotation": False, "task.env.resetDofPosRandomIntervalFingers": 0.0,
+        "task.env.resetDofPosRandomIntervalArm": 0.0, "task.env.resetDofVelRandomInterval": 0.0,
+        "task.env.tableResetZRange": 0.0, "task.env.objectName": args.hammer, "task.env.numEnvs": args.envs,
+        "task.env.envSpacing": 1.2, "task.env.capture_video": False, "task.env.enableCameraSensors": False,
+        "task.env.useFixedGoalStates": True, "task.env.fixedGoalStates": goals.tolist(),
+        "task.env.useActionDelay": False, "task.env.useObsDelay": False, "task.env.useObjectStateDelayNoise": False,
+        "task.env.jointVelocityObsNoiseStd": 0.0, "task.env.objectScaleNoiseMultiplierRange": [1.0, 1.0],
+        "task.env.resetWhenDropped": False, "task.env.armMovingAverage": 0.1, "task.env.evalSuccessTolerance": 0.01,
+        "task.env.successSteps": 1, "task.env.fixedSizeKeypointReward": True,
+        "task.env.asset.table": "urdf/table_narrow.urdf", "task.env.tableResetZ": TABLE_Z,
+        "task.env.useFixedInitObjectPose": True, "task.env.objectStartPose": start_pose,
+        "task.env.startArmHigher": True, "task.env.forceScale": 0.0, "task.env.torqueScale": 0.0,
+        "task.env.linVelImpulseScale": 0.0, "task.env.angVelImpulseScale": 0.0,
+        "task.env.episodeLength": int(args.seconds / DT) + 10,
+    }
+    if kind == "timed":
+        overrides["task.env.trajectory.curriculum.fixedLevel"] = 1.0
+    for item in args.extra:
+        k, v = item.split("=", 1)
+        overrides[k] = json.loads(v) if v[:1] in "[{0123456789-" or v in ("true", "false", "null") else v
+    env = create_env_from_cfg(cfg=cfg, headless=True, overrides=overrides)
+
+    env.set_env_state(torch.load(args.checkpoint)[0]["env_state"])
+    policy = RlPlayer(env.num_obs, 29, args.config, args.checkpoint, device, env.num_envs)
+
+    n, T = env.num_envs, int(args.seconds / DT)
+    obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
+    rec = {k: [] for k in ("x", "obj", "started", "progress")}
+    t0 = time.time()
+    for t in range(T):
+        obs = env.step(policy.get_normalized_action(obs, deterministic_actions=True))[0]["obs"]
+        rec["x"].append(env.fixture_state()[:, 0].clone())
+        rec["obj"].append(env.object_state[:, :13].clone())
+        if kind == "timed":
+            rec["started"].append((env.phase == 2) | (env.phase == 3))  # MOVE or END: the strike has started
+        else:
+            rec["started"].append(env.successes >= 1)  # the top pose (first goal) was reached
+        rec["progress"].append(env.progress_buf.clone())
+        if (t + 1) % 300 == 0:
+            print(f"[strike eval] step {t + 1}/{T} ({time.time() - t0:.0f} s), started "
+                  f"{rec['started'][-1].float().mean():.2f}", flush=True)
+    x = torch.stack(rec["x"], 1).cpu().numpy()  # (n, T)
+    obj = torch.stack(rec["obj"], 1).cpu().numpy()  # (n, T, 13)
+    started = torch.stack(rec["started"], 1).cpu().numpy()
+    prog = torch.stack(rec["progress"], 1).cpu().numpy()
+
+    face_l = np.asarray(hm.face, float)
+    results = []
+    for i in range(n):
+        r = {"env": i}
+        R = np.stack([st.matrix_from_quat(q) for q in obj[i, :, 3:7]])
+        rf = R @ face_l
+        face = obj[i, :, :3] + rf
+        vface = obj[i, :, 7:10] + np.cross(obj[i, :, 10:13], rf)
+        reset = np.where(np.diff(prog[i]) < 0)[0]
+        t_end = int(reset[0]) + 1 if len(reset) else T  # only the first episode
+        s_idx = np.where(started[i, :t_end])[0]
+        r["started"] = bool(len(s_idx))
+        r["dropped"] = bool((obj[i, :t_end, 2] < TABLE_TOP + 0.03).any() and len(s_idx)
+                            and (obj[i, s_idx[0]:t_end, 2] < TABLE_TOP + 0.03).any())
+        horiz = np.linalg.norm(face[:, :2] - P[:2], axis=1)
+        if args.fixture == "gauge":
+            touch = x[i] < -2e-4
+        else:
+            touch = (x[i] < -2e-4) | ((face[:, 2] <= P[2] + 0.003) & (horiz < 0.02))
+        r["early_contact"] = bool(touch[:s_idx[0]].any()) if len(s_idx) else bool(touch[:t_end].any())
+        c_idx = [k for k in np.where(touch[:t_end])[0] if len(s_idx) and k >= s_idx[0]]
+        r["contact"] = bool(len(c_idx))
+        if r["started"]:
+            r["start_step"] = int(s_idx[0])
+        if c_idx:
+            c = int(c_idx[0])
+            r["contact_step"] = c
+            r["time_to_contact"] = (c - s_idx[0]) * DT
+            r["face_offset_xy"] = float(horiz[c])
+            r["face_height_at_contact"] = float(face[c, 2] - P[2])
+            r["contact_speed"] = float(-vface[max(c - 1, 0), 2])
+            r["contact_tilt_deg"] = float(np.degrees(np.arccos(np.clip(-(R[c] @ np.asarray(hm.face_normal))[2], -1, 1))))
+            for key, w in WINDOWS.items():
+                a, b = max(c - 1, 0), min(c + w, T - 1)
+                r[key] = float(-args.K * x[i, a:b + 1].sum() * DT - C * (x[i, b] - x[i, a]))
+            r["peak_force"] = float(args.K * max(0.0, -x[i, c:c + 7].min()))
+            push = x[i, c + 12:c + 31]
+            r["push_force"] = float(args.K * -push.mean()) if len(push) else None
+            r["nail_depth"] = float(-x[i, min(c + 30, T - 1)]) if args.fixture == "nail" else None
+        results.append(r)
+
+    def mean(key, sel=None):
+        v = [r[key] for r in results if key in r and r[key] is not None and (sel is None or sel(r))]
+        return (float(np.mean(v)), float(np.std(v)), len(v)) if v else (float("nan"), float("nan"), 0)
+
+    summary = {"name": args.name, "kind": kind, "hammer": args.hammer, "fixture": args.fixture, "speed": args.speed,
+               "beyond": args.beyond, "hold": args.hold, "K": args.K, "C": C, "contact_point": P.tolist(),
+               "envs": n, "started": mean("started")[0], "contact": mean("contact")[0],
+               "dropped": mean("dropped")[0], "early_contact": mean("early_contact")[0]}
+    for key in ("contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
+                "push_force", "nail_depth", "contact_tilt_deg"):
+        summary[key] = mean(key)
+    if kind == "timed":
+        summary["reference_contact_time"] = strike_cfg["ref"]["contact_time"]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{args.name}.json").write_text(json.dumps({"summary": summary, "envs": results}, indent=1))
+    print(f"\n== {args.name}: {kind} policy, {args.hammer}, {args.fixture}, v* {args.speed} m/s, {n} envs")
+    print(f"  started the strike {summary['started']:.2f}, contact {summary['contact']:.2f}, "
+          f"dropped {summary['dropped']:.2f}, contact before the strike {summary['early_contact']:.2f}")
+    for key in ("contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
+                "push_force", "nail_depth", "contact_tilt_deg"):
+        m, s, k = summary[key]
+        if k:
+            print(f"  {key:16s} {m:8.4f} +- {s:.4f}  (n {k})")
+    print(f"wrote {out / (args.name + '.json')}")
+
+
+if __name__ == "__main__":
+    main()
