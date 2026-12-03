@@ -1923,3 +1923,36 @@ plate). Peak force on the gauge: the spring force K·|x| at maximum compression 
 Consequences for the evaluation: the plate is the force gauge (K 900 N/m); the nail is a nail on the same kind of
 joint with a force-limited velocity drive, with F_hold chosen for the strike energies here (~5–20 N; Leo's 80 N
 belongs to his heavier, faster strikes), and its driven depth is reported along with the impulse.
+
+### 29.2 Strike traces and the robot-free replay (`force_eval/strike.py`, `replay_strike.py`)
+
+**Geometry** (from the meshes and the human swing_down demos): the handle runs along the object x axis, the head is
+at the +x end, its −y end is the face (at every demo swing bottom the object y axis points up). Head point tracked by
+the timed task (`head_offset`): (0.126, 0, 0) claw, (0.207, 0, 0) mallet; face center (0.126, −0.038, 0) and
+(0.207, −0.046, 0). The demo swing bottoms (claw goals 22/27/33, mallet 22/29): mean face position (−0.221, 0.043,
+0.603) and (−0.221, 0.032, 0.595) — the default contact point P, with the fixture under it — and the mean horizontal
+handle direction, which with the face pointing straight down gives the strike orientation. (Those bottoms are ~1 cm
+above the DexToolBench nail's top and ~6 cm beside it: the demos do not hit the nail.)
+
+**Trace** (`make_strike`): hold the top pose 1 s (head raised, tilted back 25° about the face point); the face moves
+straight down, accelerating at 3 m/s² to v\* while the tilt eases to 0; the last 6 cm before P at v\* without rotation;
+2 cm past P, then decelerate. For 0.3 m/s the top is 7.5 cm above P and contact is at 1.30 s. Pose goals for pose-only
+policies (`pose_goals`): the top pose, then poses ~3 cm apart (larger of face and origin travel; DexToolBench hammer
+goals are ~4 cm apart), ending at the contact pose or 2 cm past it. Tests: `finetune_velocity/tests/test_strike.py`.
+
+**Replay** (job on MIG, no robot): each hammer in the strike orientation, 1 cm above P, moving down at v\* (free,
+gravity off):
+
+| hammer | mass | v\* | m·Δv | gauge J | ratio | gauge peak force | face at first contact |
+|---|---|---|---|---|---|---|---|
+| claw | 0.048 kg | 0.2 / 0.3 / 0.4 | 0.0099 / 0.0149 / 0.0192 | 0.0099 / 0.0150 / 0.0192 | 1.005 / 1.004 / 0.998 | 0.10 / 0.15 / 0.20 N | ≤ 0.1 mm from P in xy, 1.1–1.3 mm above |
+| mallet | 0.333 kg | 0.2 / 0.3 / 0.4 | 0.0295 / 0.0504 / 0.0646 | 0.0299 / 0.0515 / 0.0646 | 1.014 / 1.022 / 1.001 | 0.42 / 0.61 / 0.83 N | ≤ 0.2 mm in xy, 1.6–1.7 mm above |
+
+Nail driven depth (mm) at hold force 2 / 5 / 10 / 20 N: claw 0 at every speed and hold; mallet 0.50 / 0 / 0 / 0 at
+0.2 m/s, 1.01 / 0.22 / 0 / 0 at 0.3, 1.76 / 0.32 / 0.01 / 0.01 at 0.4.
+
+Findings: the face hits first, at P (the 1–2 mm height is the contact offset and the step at which contact is
+detected); the gauge reads the real hammers' impulses within 2%. The claw hammer is the 3D-printed toy of the
+DexToolBench set (48 g): free-flying at these speeds it carries 0.01–0.02 N·s and does not move a nail even at 2 N.
+The mallet (333 g) carries ~3× more and drives the nail at 2 N (and slightly at 5 N). A held hammer is pushed by the
+arm as well, so the policies' strikes will carry more than these free-flight numbers.
