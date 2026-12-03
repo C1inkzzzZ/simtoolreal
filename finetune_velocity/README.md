@@ -1901,3 +1901,25 @@ longer than Leo's whole impact window (6 ms), so a peak force is not resolved an
 2. The strike trace: replayed kinematically (the tool moved along it without the robot), the contact point, normal
    and timing are where intended.
 3. A small MIG run of the released model and v4.1 on each task before the full evaluation.
+
+### 29.1 Measurement validation (jobs 24404593 and the rerun; `force_eval/validate_measurement.py`)
+
+No robot; SimToolReal's physics settings; free boxes (gravity off) dropped at known speeds; the reference is the box's
+momentum change m·Δv.
+
+| Method | Result | Use? |
+|---|---|---|
+| Fixed plate, force sensor (as the table's), impulse = Σ F·dt | ratio to m·Δv 0.01–25, set by the speed alone (when the contact falls within a step), same at 4 substeps | no |
+| Net contact force tensor | 0 with contacts not collected (SimToolReal's setting); with last-substep collection either 0 or 2× | no |
+| Nail on a prismatic joint with joint "friction" | slides to the end under any push (0.5–3× the friction value) | no |
+| **Force gauge**: plate on a vertical spring + damper (prismatic joint, position drive), support force from the joint state | impulse ratio **0.997–1.011** (K 900 N/m, plate 0.5 kg, critical damping; 0.98–1.05 at K 3600), 2 and 4 substeps alike | **yes** |
+| **Nail held by a force-limited velocity drive** (target 0, damping 1e4, force limit F_hold) | holds below F_hold (≤ 1 mm creep), slides above, stays after release; a 0.5 kg box at 0.2/0.3/0.4 m/s drives it 1.2/2.7/6.2 mm at F_hold 5 N, 0.02/0.46/1.24 mm at 20 N, not at all at 80 N | **yes** |
+
+Gauge impulse: J = −K·Σx·Δt − C·(x_end − x_start). The damper's impulse is exactly C times the displacement, so it
+is computed, not sampled; summing the sampled damper force instead gave ratios 0.78–1.30, because the damper force
+jumps at impact and 60 Hz samples catch a random share of the jump (reproduced with a continuous-time model of the
+plate). Peak force on the gauge: the spring force K·|x| at maximum compression (smooth, so well sampled).
+
+Consequences for the evaluation: the plate is the force gauge (K 900 N/m); the nail is a nail on the same kind of
+joint with a force-limited velocity drive, with F_hold chosen for the strike energies here (~5–20 N; Leo's 80 N
+belongs to his heavier, faster strikes), and its driven depth is reported along with the impulse.
