@@ -82,6 +82,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=20.0)
     ap.add_argument("--out", default="evals/strike")
     ap.add_argument("--extra", nargs="*", default=[], help="more key=value config overrides")
+    ap.add_argument("--fixture-away", action="store_true",
+                    help="diagnostic: put the fixture 1 m below the floor, out of reach (no contact can happen)")
     args = ap.parse_args()
     device = "cuda"
 
@@ -99,7 +101,8 @@ def main():
     kind = "pose" if base_task == "SimToolReal" else "timed"
     OmegaConf.set_struct(cfg, False)
     C = 2 * math.sqrt(args.K * GAUGE_M)
-    strike_cfg = {"fixture": args.fixture, "contact": P.tolist(), "K": args.K, "C": C, "hold": args.hold,
+    fixture_pos = P + np.array([0.0, 0.0, -1.6]) if args.fixture_away else P
+    strike_cfg = {"fixture": args.fixture, "contact": fixture_pos.tolist(), "K": args.K, "C": C, "hold": args.hold,
                   "head_offset": [hm.head_x, 0.0, 0.0]}
     demo = json.loads((st.REPO / "dextoolbench/trajectories/hammer" / args.hammer / "swing_down.json").read_text())
     lift = np.array(demo["goals"][0], float)  # DexToolBench's first goal of this hammer: lifted off the table
