@@ -1,8 +1,9 @@
 """Force-task evaluation, step 3: one policy strikes the force gauge or the nail (README section 29).
 
 Every env runs one episode: the DexToolBench hammer starts on the table (swing_down start pose, as DexToolBench), the
-policy grasps it, brings it to the strike's top pose and strikes the fixture under the contact point P at the
-commanded speed v*. All envs in one run use the same v*; run once per v*.
+policy grasps it and lifts it (first goal: the start pose raised 20 cm, so that the hammer comes to the strike from
+above, clear of the fixture), brings it to the strike's top pose and strikes the fixture under the contact point P at
+the commanded speed v*. All envs in one run use the same v*; run once per v*.
 
   pose policies (task SimToolReal, the released model): the strike as fixed pose goals (strike.pose_goals),
       --beyond 0.02 puts the last goal 2 cm past the surface
@@ -46,6 +47,7 @@ EVAL_TASK = {"SimToolReal": "SimToolRealStrikeEval", "SimToolRealTrajectoryTimed
 GAUGE_M = 0.5
 DT = 1.0 / 60.0
 WINDOWS = {"J50": 3, "J100": 6, "J300": 18}
+LIFT = 0.2  # m, the first goal: the hammer's start pose raised by this
 
 
 def timed_reference(tr: dict) -> dict:
@@ -100,11 +102,13 @@ def main():
     C = 2 * math.sqrt(args.K * GAUGE_M)
     strike_cfg = {"fixture": args.fixture, "contact": P.tolist(), "K": args.K, "C": C, "hold": args.hold,
                   "head_offset": [hm.head_x, 0.0, 0.0]}
+    lift = np.array(start_pose[:3] + start_pose[3:])
+    lift[2] += LIFT
     if kind == "pose":
-        goals = st.pose_goals(tr, beyond=args.beyond)
+        goals = np.concatenate([lift[None], st.pose_goals(tr, beyond=args.beyond)])
     else:
         strike_cfg["ref"] = timed_reference(tr)
-        goals = st.pose_goals(tr)[:1]  # the top pose: the block's set pose
+        goals = np.concatenate([lift[None], st.pose_goals(tr)[:1]])  # the lift pose, then the block's set pose
     cfg.task.env.strikeEval = strike_cfg
     cfg.task_name = EVAL_TASK[base_task]
     cfg.task.name = EVAL_TASK[base_task]
@@ -138,7 +142,7 @@ def main():
 
     n, T = env.num_envs, int(args.seconds / DT)
     obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
-    rec = {k: [] for k in ("x", "obj", "started", "progress")}
+    rec = {k: [] for k in ("x", "obj", "started", "lifted", "progress", "palm")}
     t0 = time.time()
     for t in range(T):
         obs = env.step(policy.get_normalized_action(obs, deterministic_actions=True))[0]["obs"]
@@ -146,8 +150,11 @@ def main():
         rec["obj"].append(env.object_state[:, :13].clone())
         if kind == "timed":
             rec["started"].append((env.phase == 2) | (env.phase == 3))  # MOVE or END: the strike has started
+            rec["lifted"].append(env.phase != 0)  # past the lift goal (PLAIN)
         else:
-            rec["started"].append(env.successes >= 1)  # the top pose (first goal) was reached
+            rec["started"].append(env.successes >= 2)  # the lift and the top pose were reached
+            rec["lifted"].append(env.successes >= 1)
+        rec["palm"].append(env.palm_center_pos.clone())
         rec["progress"].append(env.progress_buf.clone())
         if (t + 1) % 300 == 0:
             print(f"[strike eval] step {t + 1}/{T} ({time.time() - t0:.0f} s), started "
@@ -155,6 +162,8 @@ def main():
     x = torch.stack(rec["x"], 1).cpu().numpy()  # (n, T)
     obj = torch.stack(rec["obj"], 1).cpu().numpy()  # (n, T, 13)
     started = torch.stack(rec["started"], 1).cpu().numpy()
+    lifted = torch.stack(rec["lifted"], 1).cpu().numpy()
+    palm = torch.stack(rec["palm"], 1).cpu().numpy()
     prog = torch.stack(rec["progress"], 1).cpu().numpy()
 
     face_l = np.asarray(hm.face, float)
@@ -169,6 +178,10 @@ def main():
         t_end = int(reset[0]) + 1 if len(reset) else T  # only the first episode
         s_idx = np.where(started[i, :t_end])[0]
         r["started"] = bool(len(s_idx))
+        r["lifted"] = bool(lifted[i, :t_end].any())
+        r["max_obj_z"] = float(obj[i, :t_end, 2].max())
+        top = tr["obj_pos"][0]
+        r["min_dist_to_top"] = float(np.linalg.norm(obj[i, :t_end, :3] - top, axis=1).min())
         r["dropped"] = bool((obj[i, :t_end, 2] < TABLE_TOP + 0.03).any() and len(s_idx)
                             and (obj[i, s_idx[0]:t_end, 2] < TABLE_TOP + 0.03).any())
         horiz = np.linalg.norm(face[:, :2] - P[:2], axis=1)
@@ -177,6 +190,11 @@ def main():
         else:
             touch = (x[i] < -2e-4) | ((face[:, 2] <= P[2] + 0.003) & (horiz < 0.02))
         r["early_contact"] = bool(touch[:s_idx[0]].any()) if len(s_idx) else bool(touch[:t_end].any())
+        first_touch = np.where(touch[:t_end])[0]
+        if len(first_touch):  # where things were at the first contact of all (diagnostics)
+            k = int(first_touch[0])
+            r["first_touch"] = {"step": k, "obj": obj[i, k, :3].tolist(), "face": face[k].tolist(),
+                                "palm": palm[i, k].tolist(), "x_mm": float(1000 * x[i, k])}
         c_idx = [k for k in np.where(touch[:t_end])[0] if len(s_idx) and k >= s_idx[0]]
         r["contact"] = bool(len(c_idx))
         if r["started"]:
@@ -204,7 +222,7 @@ def main():
 
     summary = {"name": args.name, "kind": kind, "hammer": args.hammer, "fixture": args.fixture, "speed": args.speed,
                "beyond": args.beyond, "hold": args.hold, "K": args.K, "C": C, "contact_point": P.tolist(),
-               "envs": n, "started": mean("started")[0], "contact": mean("contact")[0],
+               "envs": n, "lifted": mean("lifted")[0], "started": mean("started")[0], "contact": mean("contact")[0],
                "dropped": mean("dropped")[0], "early_contact": mean("early_contact")[0]}
     for key in ("contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
                 "push_force", "nail_depth", "contact_tilt_deg"):
@@ -215,10 +233,17 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.name}.json").write_text(json.dumps({"summary": summary, "envs": results}, indent=1))
     print(f"\n== {args.name}: {kind} policy, {args.hammer}, {args.fixture}, v* {args.speed} m/s, {n} envs")
-    print(f"  started the strike {summary['started']:.2f}, contact {summary['contact']:.2f}, "
+    print(f"  lifted {summary['lifted']:.2f}, started the strike {summary['started']:.2f}, contact {summary['contact']:.2f}, "
           f"dropped {summary['dropped']:.2f}, contact before the strike {summary['early_contact']:.2f}")
-    for key in ("contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
-                "push_force", "nail_depth", "contact_tilt_deg"):
+    for key in ("max_obj_z", "min_dist_to_top"):
+        summary[key] = mean(key)
+    ft = [r["first_touch"] for r in results if "first_touch" in r]
+    if ft:
+        med = {k: np.round(np.median([f[k] for f in ft], axis=0), 3).tolist() for k in ("step", "obj", "face", "palm")}
+        print(f"  first contacts of all ({len(ft)} envs), medians: step {med['step']}, hammer {med['obj']}, "
+              f"face {med['face']}, palm {med['palm']}  (contact point {np.round(P, 3).tolist()})")
+    for key in ("max_obj_z", "min_dist_to_top", "contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100",
+                "J300", "peak_force", "push_force", "nail_depth", "contact_tilt_deg"):
         m, s, k = summary[key]
         if k:
             print(f"  {key:16s} {m:8.4f} +- {s:.4f}  (n {k})")

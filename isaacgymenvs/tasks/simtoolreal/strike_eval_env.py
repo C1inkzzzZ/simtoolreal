@@ -12,11 +12,14 @@ cfg["env"]["strikeEval"] (set by finetune_velocity/force_eval/run_strike_eval.py
   head_offset: [x, 0, 0], the hammer's head point in the object frame (timed task)
   ref: the strike reference for the timed task (start pose and per-step waypoints, see run_strike_eval.py)
 
+Both start with a lift goal (the hammer's start pose raised 20 cm), so that the hammer is brought to the strike from
+above, clear of the fixture.
 SimToolRealStrikeEval: the released model (pose goals only). The goals are the env's fixed goal states (the DexToolBench
-mechanism, set by the runner): the strike's top pose, then poses along the swing.
-SimToolRealTrajectoryTimedStrikeEval: v4 / v4.1. The first goal is the strike's top pose as the set pose of a block
-whose time-indexed reference is the strike (instead of a sampled trajectory); when the tool is held there, the clock
-starts; at the end of the schedule the goal stays at the end stop for the rest of the episode.
+mechanism, set by the runner): the lift pose, the strike's top pose, then poses along the swing.
+SimToolRealTrajectoryTimedStrikeEval: v4 / v4.1. Fixed goal states: the lift pose (a static goal), then the strike's
+top pose as the set pose of a block whose time-indexed reference is the strike (instead of a sampled trajectory); when
+the tool is held there, the clock starts; at the end of the schedule the goal stays at the end stop for the rest of
+the episode.
 """
 import os
 
@@ -26,7 +29,7 @@ from torch import Tensor
 
 from isaacgymenvs.tasks.simtoolreal.env import SimToolReal
 from isaacgymenvs.tasks.simtoolreal.timed_trajectory_env import SimToolRealTrajectoryTimed
-from isaacgymenvs.tasks.simtoolreal.trajectory_env import END, MOVE, SET
+from isaacgymenvs.tasks.simtoolreal.trajectory_env import END, MOVE, PLAIN, SET
 from isaacgymenvs.tasks.simtoolreal.velocity_goals import quat_rotate_xyzw
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "finetune_velocity", "force_eval", "assets")
@@ -133,14 +136,19 @@ class SimToolRealTrajectoryTimedStrikeEval(StrikeFixtureMixin, SimToolRealTrajec
             return super().reset_target_pose(env_ids, reset_buf_idxs, tensor_reset=tensor_reset,
                                              is_first_goal=is_first_goal)
         ids = env_ids.long()
-        if is_first_goal:
-            # the set pose of the strike block: grasp, lift and hold the hammer at the top pose
+        if is_first_goal:  # the lift pose (fixed goal 0), a plain static goal
             SimToolReal.reset_target_pose(self, ids, None, tensor_reset=True, is_first_goal=True)
             self._set_static(ids)
-            self._sample_blocks(ids, chained=False)
-            self.phase[ids] = SET
-            self._write_goal_actor(ids)
+            self.phase[ids] = PLAIN
             return
+        lifted = ids[self.phase[ids] == PLAIN]
+        if len(lifted) > 0:  # the set pose of the strike block: the top pose (fixed goal 1)
+            SimToolReal.reset_target_pose(self, lifted, None, tensor_reset=True, is_first_goal=False)
+            self._set_static(lifted)
+            self._sample_blocks(lifted, chained=False)
+            self.phase[lifted] = SET
+            self._write_goal_actor(lifted)
+        ids = ids[~torch.isin(ids, lifted)]  # those just got their set pose
         ph = self.phase[ids]
         end_done = ids[ph == END]
         rest = ids[(ph == SET) | (ph == MOVE)]
