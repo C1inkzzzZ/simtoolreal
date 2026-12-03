@@ -1,8 +1,8 @@
 """Force-task evaluation, step 3: one policy strikes the force gauge or the nail (README section 29).
 
 Every env runs one episode: the DexToolBench hammer starts on the table (swing_down start pose, as DexToolBench), the
-policy grasps it and lifts it (first goal: the start pose raised 20 cm, so that the hammer comes to the strike from
-above, clear of the fixture), brings it to the strike's top pose and strikes the fixture under the contact point P at
+policy grasps it and lifts it (first goal: DexToolBench swing_down's own first goal, a lifted pose the policies reach
+there; it keeps the hammer above the fixture), brings it to the strike's top pose and strikes the fixture under the contact point P at
 the commanded speed v*. All envs in one run use the same v*; run once per v*.
 
   pose policies (task SimToolReal, the released model): the strike as fixed pose goals (strike.pose_goals),
@@ -47,7 +47,6 @@ EVAL_TASK = {"SimToolReal": "SimToolRealStrikeEval", "SimToolRealTrajectoryTimed
 GAUGE_M = 0.5
 DT = 1.0 / 60.0
 WINDOWS = {"J50": 3, "J100": 6, "J300": 18}
-LIFT = 0.2  # m, the first goal: the hammer's start pose raised by this
 
 
 def timed_reference(tr: dict) -> dict:
@@ -102,8 +101,8 @@ def main():
     C = 2 * math.sqrt(args.K * GAUGE_M)
     strike_cfg = {"fixture": args.fixture, "contact": P.tolist(), "K": args.K, "C": C, "hold": args.hold,
                   "head_offset": [hm.head_x, 0.0, 0.0]}
-    lift = np.array(start_pose[:3] + start_pose[3:])
-    lift[2] += LIFT
+    demo = json.loads((st.REPO / "dextoolbench/trajectories/hammer" / args.hammer / "swing_down.json").read_text())
+    lift = np.array(demo["goals"][0], float)  # DexToolBench's first goal of this hammer: lifted off the table
     if kind == "pose":
         goals = np.concatenate([lift[None], st.pose_goals(tr, beyond=args.beyond)])
     else:
@@ -142,7 +141,9 @@ def main():
 
     n, T = env.num_envs, int(args.seconds / DT)
     obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
-    rec = {k: [] for k in ("x", "obj", "started", "lifted", "progress", "palm")}
+    rec = {k: [] for k in ("x", "obj", "started", "lifted", "progress", "palm", "kpd", "goal_i")}
+    print(f"[strike eval] success tolerance {env.success_tolerance} (x keypoint scale {env.keypoint_scale}), "
+          f"goals {len(goals)}", flush=True)
     t0 = time.time()
     for t in range(T):
         obs = env.step(policy.get_normalized_action(obs, deterministic_actions=True))[0]["obs"]
@@ -155,6 +156,8 @@ def main():
             rec["started"].append(env.successes >= 2)  # the lift and the top pose were reached
             rec["lifted"].append(env.successes >= 1)
         rec["palm"].append(env.palm_center_pos.clone())
+        rec["kpd"].append(env.keypoints_max_dist_fixed_size.clone())  # to the current goal
+        rec["goal_i"].append(env.successes.clone())
         rec["progress"].append(env.progress_buf.clone())
         if (t + 1) % 300 == 0:
             print(f"[strike eval] step {t + 1}/{T} ({time.time() - t0:.0f} s), started "
@@ -164,6 +167,8 @@ def main():
     started = torch.stack(rec["started"], 1).cpu().numpy()
     lifted = torch.stack(rec["lifted"], 1).cpu().numpy()
     palm = torch.stack(rec["palm"], 1).cpu().numpy()
+    kpd = torch.stack(rec["kpd"], 1).cpu().numpy()
+    goal_i = torch.stack(rec["goal_i"], 1).cpu().numpy()
     prog = torch.stack(rec["progress"], 1).cpu().numpy()
 
     face_l = np.asarray(hm.face, float)
@@ -182,6 +187,10 @@ def main():
         r["max_obj_z"] = float(obj[i, :t_end, 2].max())
         top = tr["obj_pos"][0]
         r["min_dist_to_top"] = float(np.linalg.norm(obj[i, :t_end, :3] - top, axis=1).min())
+        g0 = goal_i[i, :t_end] == 0
+        r["min_kp_dist_lift"] = float(kpd[i, :t_end][g0].min()) if g0.any() else None  # to the first goal
+        r["final_kp_dist"] = float(kpd[i, t_end - 1])
+        r["goals_reached"] = int(goal_i[i, t_end - 1])
         r["dropped"] = bool((obj[i, :t_end, 2] < TABLE_TOP + 0.03).any() and len(s_idx)
                             and (obj[i, s_idx[0]:t_end, 2] < TABLE_TOP + 0.03).any())
         horiz = np.linalg.norm(face[:, :2] - P[:2], axis=1)
@@ -235,14 +244,14 @@ def main():
     print(f"\n== {args.name}: {kind} policy, {args.hammer}, {args.fixture}, v* {args.speed} m/s, {n} envs")
     print(f"  lifted {summary['lifted']:.2f}, started the strike {summary['started']:.2f}, contact {summary['contact']:.2f}, "
           f"dropped {summary['dropped']:.2f}, contact before the strike {summary['early_contact']:.2f}")
-    for key in ("max_obj_z", "min_dist_to_top"):
+    for key in ("max_obj_z", "min_dist_to_top", "min_kp_dist_lift", "final_kp_dist", "goals_reached"):
         summary[key] = mean(key)
     ft = [r["first_touch"] for r in results if "first_touch" in r]
     if ft:
         med = {k: np.round(np.median([f[k] for f in ft], axis=0), 3).tolist() for k in ("step", "obj", "face", "palm")}
         print(f"  first contacts of all ({len(ft)} envs), medians: step {med['step']}, hammer {med['obj']}, "
               f"face {med['face']}, palm {med['palm']}  (contact point {np.round(P, 3).tolist()})")
-    for key in ("max_obj_z", "min_dist_to_top", "contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100",
+    for key in ("max_obj_z", "min_dist_to_top", "min_kp_dist_lift", "final_kp_dist", "goals_reached", "contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100",
                 "J300", "peak_force", "push_force", "nail_depth", "contact_tilt_deg"):
         m, s, k = summary[key]
         if k:

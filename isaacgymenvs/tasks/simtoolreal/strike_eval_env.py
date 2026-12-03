@@ -12,7 +12,7 @@ cfg["env"]["strikeEval"] (set by finetune_velocity/force_eval/run_strike_eval.py
   head_offset: [x, 0, 0], the hammer's head point in the object frame (timed task)
   ref: the strike reference for the timed task (start pose and per-step waypoints, see run_strike_eval.py)
 
-Both start with a lift goal (the hammer's start pose raised 20 cm), so that the hammer is brought to the strike from
+Both start with a lift goal (DexToolBench swing_down's first goal), so that the hammer is brought to the strike from
 above, clear of the fixture.
 SimToolRealStrikeEval: the released model (pose goals only). The goals are the env's fixed goal states (the DexToolBench
 mechanism, set by the runner): the lift pose, the strike's top pose, then poses along the swing.
