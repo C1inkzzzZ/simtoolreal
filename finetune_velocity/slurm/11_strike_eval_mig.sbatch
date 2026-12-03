@@ -3,7 +3,7 @@
 #   sbatch --export=ALL,NAME=released,CONFIG=pretrained_policy/config.yaml,CKPT=pretrained_policy/model.pth \
 #       finetune_velocity/slurm/11_strike_eval_mig.sbatch
 # HAMMER (mallet_hammer), FIXTURE (gauge | nail), SPEEDS ("0.2 0.3 0.4"), ENVS (64), BEYOND (pose policies, 0),
-# AWAY=1: diagnostic, the fixture far below the floor; HOLD (nail, 2), EVAL_SECONDS (20; not SECONDS, which bash sets itself). Results: evals/strike/<NAME>_<HAMMER>_<FIXTURE>_v<speed>[_beyond<b>].json
+# EXTRA="key=value ...": more config overrides; AWAY=1: diagnostic, the fixture far below the floor; HOLD (nail, 2), EVAL_SECONDS (20; not SECONDS, which bash sets itself). Results: evals/strike/<NAME>_<HAMMER>_<FIXTURE>_v<speed>[_beyond<b>].json
 #SBATCH --job-name=strike_eval
 #SBATCH --account=cmsc848x-class
 #SBATCH --partition=gpu
@@ -24,5 +24,5 @@ if [ -n "${AWAY}" ]; then AWAYFLAG="--fixture-away"; SUFFIX="${SUFFIX}_away"; fi
 for V in ${SPEEDS:-0.2 0.3 0.4}; do
     python finetune_velocity/force_eval/run_strike_eval.py --name ${NAME}_${HAMMER}_${FIXTURE}_v${V}${SUFFIX} \
         --config ${CONFIG} --checkpoint ${CKPT} --hammer ${HAMMER} --fixture ${FIXTURE} --speed ${V} \
-        --envs ${ENVS:-64} --beyond ${BEYOND} --hold ${HOLD:-2} --seconds ${EVAL_SECONDS:-20} ${AWAYFLAG}
+        --envs ${ENVS:-64} --beyond ${BEYOND} --hold ${HOLD:-2} --seconds ${EVAL_SECONDS:-20} ${AWAYFLAG} --extra ${EXTRA}
 done
