@@ -13,3 +13,4 @@
 source finetune_velocity/slurm/_common.sh
 python finetune_velocity/force_eval/validate_measurement.py --substeps 2
 python finetune_velocity/force_eval/validate_measurement.py --substeps 4
+python finetune_velocity/force_eval/validate_measurement.py --substeps 2 --contact-collection 1
