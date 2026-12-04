@@ -29,15 +29,20 @@ def test_strike_geometry_and_speed():
             assert np.allclose(n_world, [0, 0, -1], atol=1e-6), n_world  # face points straight down at contact
             assert np.linalg.norm(tr["face"][h] - P) < v * tr["dt"] + 1e-9  # the face is at P within one step
             fv = np.gradient(tr["face"], tr["dt"], axis=0)
-            assert abs(np.linalg.norm(fv[h]) - v) < 1e-6  # at v* at contact
-            assert np.allclose(tr["head_vel"][h], fv[h], atol=1e-6)  # no rotation in the run-in: head moves as the face
+            assert abs(np.linalg.norm(fv[h - 1]) - v) < 1e-6  # at v* up to contact (the stop starts at contact)
+            assert np.allclose(tr["head_vel"][h - 1], fv[h - 1], atol=1e-6)  # pure translation: head moves as the face
             acc = np.gradient(fv, tr["dt"], axis=0)
-            assert np.linalg.norm(acc, axis=1).max() <= 3.0 * 1.6 + 1e-6  # finite differences at the ramp corners
+            a_stop = v ** 2 / (2 * 0.02)
+            assert np.linalg.norm(acc, axis=1).max() <= max(3.0, a_stop) * 1.6 + 1e-6  # (finite differences at corners)
             assert np.allclose(tr["obj_quat"], tr["obj_quat"][0])  # a pure translation: no rotation anywhere
             hv = np.linalg.norm(tr["head_vel"], axis=1)
             assert hv.max() <= v + 1e-6, hv.max()  # the head never exceeds v* (v4.1 was trained up to 0.4 m/s)
             assert np.allclose(tr["face"][:, :2], P[:2])  # straight down onto P
-            assert tr["face"][-1][2] < P[2] - 0.02 + 1e-9  # goes through by `follow`
+            assert abs(tr["face"][-1][2] - (P[2] - 0.02)) < 1e-9  # stops 2 cm past the surface ...
+            g = st.pose_goals(tr, beyond=0.02)  # ... where the released model's last goal (--beyond 0.02) is
+            assert np.allclose(g[-1, :3], tr["obj_pos"][-1], atol=1e-9)
+            fz = tr["face"][:, 2]
+            assert np.all(np.diff(fz[h:]) <= 1e-12) and np.all(np.diff(fz[:h + 1]) <= 1e-12)  # never moves back up
     tr = st.make_strike("claw_hammer", v_star=0.3)
     print(f"    claw, 0.3 m/s: {len(tr['phase'])} steps, contact at {tr['hit_time']:.2f} s (step {tr['hit_idx']}), "
           f"top {tr['face'][0][2] - tr['contact'][2]:.3f} m above contact")
@@ -174,8 +179,30 @@ def test_env_metrics():
     ph[220:] = lib.MOVE
     r4 = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "kind": "timed", "phase": ph})
     assert r4["start_step"] == 220 and r4["contact"]
-    print(f"    J50 {r['J50']:.4f}, J100 {r['J100']:.4f}, peak {r['peak_force']:.2f} N, contact speed "
-          f"{r['contact_speed']:.3f} m/s")
+    assert abs(r["speed_kept"] - 1.0) < 1e-9 and abs(r["momentum"] - 0.333 * 0.3) < 1e-9
+    assert r["trace"]["x_from"] == -5 and len(r["trace"]["face_mm"]) == 50
+    # a placed hammer: slowed from 0.3 to 0.03 m/s over the last 5 cm -> little of the approach speed kept
+    fz2 = fz.copy()
+    h = 0.075
+    fz2[:c - 31] = P[2] + h
+    for k in range(c - 31, c):
+        h = max(h - (0.3 if h > 0.05 else 0.03 + 0.27 * h / 0.05) * dt, 1e-4)
+        fz2[k] = P[2] + h
+    obj2 = obj.copy()
+    obj2[:, 2] = fz2 - face_l[2]
+    rp = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "obj": obj2})
+    assert rp["contact"] and rp["speed_kept"] < 0.25, rp["speed_kept"]
+    # impact / push split: an impact pulse on top of a 10 N push that starts at contact
+    xs = np.zeros(T)
+    xs[c:] = -10.0 / K
+    xs[c:c + 20] += -0.004 * np.exp(-np.arange(20) / 1.5)
+    rs = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "x": xs})
+    j_pulse = lib.gauge_impulse(np.where(np.arange(T) >= c, xs + 10.0 / K, 0.0), c - 1, c + 6, K, C)
+    assert abs(rs["push_force"] - 10.0) < 0.2, rs["push_force"]
+    assert abs(rs["impact_impulse"] - j_pulse) < 0.1 * j_pulse, (rs["impact_impulse"], j_pulse)
+    print(f"    J100 {r['J100']:.4f}, peak {r['peak_force']:.2f} N, contact speed {r['contact_speed']:.3f} m/s, kept "
+          f"{r['speed_kept']:.2f} (placed: {rp['speed_kept']:.2f}); split: impact {rs['impact_impulse']:.4f} "
+          f"(pulse alone {j_pulse:.4f}), push {rs['push_force']:.2f} N")
 
 
 if __name__ == "__main__":

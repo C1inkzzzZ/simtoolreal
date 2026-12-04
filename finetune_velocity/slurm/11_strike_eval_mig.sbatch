@@ -1,6 +1,6 @@
 #!/bin/bash
 # Force-task evaluation (README section 29.3): one policy, every strike run, on a MIG slice (~45-60 min).
-#   mallet hammer on the force gauge and on the nail (hold 2 N), claw hammer on the gauge, at v* 0.2 / 0.3 / 0.4 m/s,
+#   mallet hammer on the force gauge and on the nail (hold 20 N), claw hammer on the gauge, at v* 0.2 / 0.3 / 0.4 m/s,
 #   32 envs each; BEYOND=0.02 adds the pose-goal variant with the last goal 2 cm past the surface (released model);
 #   CHECK=1 first runs DexToolBench's own evaluation and this runner on DexToolBench's mallet swing_down goals (same
 #   policy, same environment) and compares them step by step: the two must agree before the strike numbers count.
@@ -8,8 +8,8 @@
 #       finetune_velocity/slurm/11_strike_eval_mig.sbatch
 #   sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 # RUN + EPOCH: CONFIG=runs/<RUN>/config.yaml and the checkpoint runs/<RUN>/nn/last_<RUN>_ep_<EPOCH>_*.pth.
-# Results: evals/strike_eval/<POLICY>_<hammer>_<fixture>_v<speed>[_beyond<b>].json; the summary of all runs so far at
-# the end of the log (python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval).
+# Results: evals/strike_eval2/<POLICY>_<hammer>_<fixture>_v<speed>[_beyond<b>].json; the summary of all runs so far at
+# the end of the log (python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval2).
 #SBATCH --job-name=strike_eval
 #SBATCH --account=cmsc848x-class
 #SBATCH --partition=gpu
@@ -21,7 +21,7 @@
 source finetune_velocity/slurm/_common.sh
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 FE=finetune_velocity/force_eval
-OUT=${OUT:-evals/strike_eval}
+OUT=${OUT:-evals/strike_eval2}  # evals/strike_eval: the first full run (29.3)
 if [ -n "${RUN}" ]; then
     CONFIG=${CONFIG:-runs/${RUN}/config.yaml}
     matches=( runs/${RUN}/nn/last_${RUN}_ep_${EPOCH:?set EPOCH with RUN}_*.pth )
@@ -55,11 +55,11 @@ run() {
 }
 for V in ${SPEEDS:-0.2 0.3 0.4}; do
     run mallet_hammer_gauge_v${V} --hammer mallet_hammer --fixture gauge --speed ${V}
-    run mallet_hammer_nail_v${V} --hammer mallet_hammer --fixture nail --hold ${HOLD:-2} --speed ${V}
+    run mallet_hammer_nail_v${V} --hammer mallet_hammer --fixture nail --hold ${HOLD:-20} --speed ${V}
     run claw_hammer_gauge_v${V} --hammer claw_hammer --fixture gauge --speed ${V}
     if [ -n "${BEYOND}" ]; then
         run mallet_hammer_gauge_v${V}_beyond${BEYOND} --hammer mallet_hammer --fixture gauge --speed ${V} --beyond ${BEYOND}
-        run mallet_hammer_nail_v${V}_beyond${BEYOND} --hammer mallet_hammer --fixture nail --hold ${HOLD:-2} \
+        run mallet_hammer_nail_v${V}_beyond${BEYOND} --hammer mallet_hammer --fixture nail --hold ${HOLD:-20} \
             --speed ${V} --beyond ${BEYOND}
     fi
 done

@@ -34,7 +34,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
-| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed; impulse, contact speed, driven depth | Measurement validated (gauge impulse within 1–2%); strike geometry checked offline against the collision meshes; first runs exposed ten problems in the setup, all fixed (29.3); full run pending | 29–29.3 |
+| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed | Setup fixed (29.3), parity with DexToolBench's own evaluation confirmed. First full run: v4 / v4.1 strike at the commanded speed (slope of contact speed on command 0.94 / 0.91 with the claw), the released model does not (≈ 0; it places the hammer); the impulse then mostly measured pressing after contact, so the measures were redesigned around the strike itself (29.4) | 29–29.4 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2012,5 +2012,78 @@ sbatch --export=ALL,POLICY=released,CONFIG=pretrained_policy/config.yaml,CKPT=pr
 sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval   # after all three: tables and scores
+```
+
+### 29.4 First full run, and measuring the strike rather than the pressing
+
+**First full run** (jobs 24412699-701, `evals/strike_eval`; 32 envs per run, 30 s). The check passed: DexToolBench's own
+evaluation and the runner both reached 36 of 36 goals on mallet swing_down, at nearly the same steps (130 / 132,
+...), so the earlier 2-4 of 36 came from the old runner's start sequence or episode length. In every run, all envs
+lifted the hammer, reached the top pose and struck; none touched the fixture before the strike.
+
+Contact speed v_c (median, m/s) against the commanded v\* (force gauge):
+
+| policy | claw 0.2 / 0.3 / 0.4 | mallet 0.2 / 0.3 / 0.4 | slope of v_c on v\* (claw / mallet) | median \|v_c − v\*\| / v\* |
+|---|---|---|---|---|
+| released | 0.019 / 0.020 / 0.020 | 0.131 / 0.093 / 0.121 | −0.02 / −0.08 | 0.66-0.93 |
+| released, last goal 2 cm past the surface | – | 0.118 / 0.144 / 0.185 | – / 0.33 | 0.51 |
+| v4 | 0.196 / 0.307 / 0.370 | 0.227 / 0.311 / 0.340 | **0.94** / 0.59 | **0.06-0.11** |
+| v4.1 | 0.143 / 0.243 / 0.322 | 0.216 / 0.246 / 0.311 | 0.91 / 0.43 | 0.17-0.21 |
+
+The timed policies arrive at the commanded speed (v4 more accurately than v4.1); the released model does not: with
+the claw it sets the hammer down at 0.02 m/s whatever is commanded. The gauge impulse over 100 ms grows with v\* for
+v4 (mallet 0.69 → 0.87 → 0.96 N·s) and v4.1 (0.38 → 0.53 → 0.62), not for the released model (0.35 → 0.32 → 0.28).
+
+**What these numbers did not measure.** The impulse was 0.3-0.96 N·s, while the mallet's own momentum at 0.3 m/s is
+0.05 N·s (free-flight replay, 29.2): after contact the policies keep pressing (sustained push 0.2-0.5 s after contact:
+released ~3 N, v4.1 ~10 N, v4 ~12 N, because their reference ends 3.5 cm below the surface), and over 100 ms the push
+dominates. So:
+- the score of the first run (a strike succeeds within 15% of a target impulse from one impulse-speed line fitted to
+  all policies' strikes) was not meaningful: the line mixes the policies' pushes (R² 0.44 for the mallet);
+- the nail, held with 2 N, was pushed in (v4: 19-29 mm within 100 ms, 30 mm, the joint limit, at 0.5 s);
+- the timed policies lost the hammer after the strike in many envs (gauge: v4 66-100%, v4.1 28-100%; released 0,
+  with the 2-cm goal ~50%), probably while pressing.
+
+A fixed "go 2 cm past the surface" target alone does not fix this: it still asks for pressing. A real strike arrives
+fast and is stopped by what it hits, without being pressed afterwards. The reference cannot simply stop at the surface,
+though: the timed policies see the reference 0.1 / 0.25 / 0.5 s ahead and would slow down before contact to stop there,
+i.e. place the hammer (they were trained to follow references that slow down smoothly). So the reference still goes
+through the surface (as in Leo's tasks), and the measures separate the strike from the pressing:
+
+1. **The strike from the hammer's motion** (independent of the fixture and of anything after contact): the contact
+   speed v_c and its error against v\*; **kept**, the share of the approach's peak speed (last 5 cm) still there at
+   contact, ~1 for a strike, small when the hammer is slowed down and placed; the hammer's momentum at contact m·v_c.
+2. **Gauge: impact and push separated** (`strike_eval_lib.impact_push_split`): push = the mean support force 100-200 ms
+   after contact (the plate's response to the impact has died out, time constant 24 ms); impact impulse = J100 minus
+   what that steady push alone would read over the same steps (spring term plus the damper's C·|x_ss| for moving the
+   plate down to the push's deflection). Checked without the robot by `validate_split.py` (job 12): the same hammer
+   strikes with no push, 5 N or 12 N added at contact, or 12 N ramped over 0.1 s; the impact impulse must match the
+   no-push J100. A push that builds up slowly makes it subtract somewhat too much; the job reports by how much.
+3. **Nail held with 20 N**, above what the arms keep pressing with (≤ 13 N), so pressing alone cannot drive it, as with
+   a real nail; only an impact can. `validate_split.py` also reports which hold forces a strike at 0.2-0.4 m/s drives
+   at all (hammer mass x1, and x5 standing in for the arm behind a held hammer).
+4. **The same "through" for all**: the timed reference now decelerates from contact and stops 2 cm past the surface,
+   where the released model's last goal is with `--beyond 0.02` (it was 3.5-4.7 cm). The released model also runs with
+   its last goal at the surface (`--beyond 0`).
+5. **Scores** (`summarize_strike_eval.py`): per policy, the slope of v_c on v\*, the median speed error and kept, the
+   share of strikes that kept ≥ 0.8 of their speed, the slope of the impact impulse (or the nail depth) on v\*, the
+   spread of the impact impulse at one v\* (coefficient of variation), and the speed-accurate strike rate over all envs
+   (struck, kept ≥ 0.8, |v_c − v\*| ≤ 15% v\*; nail: face within 1.2 cm of it). The pooled-line score is gone.
+   Every env also stores the fixture and face traces around its contact, so other measures can be computed later
+   without running again.
+
+**Limitation.** The policies were trained up to 0.4 m/s; real hammering is ~2-5 m/s. At 0.3 m/s the mallet carries
+~0.015 J, about the work of pressing 12 N over 1 mm, so in this speed range a strike and a press are physically close.
+The cleanest evidence is therefore (1): whether a policy arrives at the commanded speed without slowing down. Testing
+forceful hammering needs higher training speeds (a later training change).
+
+**Run** (all four can be submitted together; the evaluations store their traces, so the impact measure can be redone
+offline if job 12 asks for a change):
+```bash
+sbatch finetune_velocity/slurm/12_force_split_mig.sbatch
+sbatch --export=ALL,POLICY=released,CONFIG=pretrained_policy/config.yaml,CKPT=pretrained_policy/model.pth,BEYOND=0.02 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval2
 ```
 

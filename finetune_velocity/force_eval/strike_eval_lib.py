@@ -1,6 +1,8 @@
 """The numpy parts of the strike evaluation (run_strike_eval.py), testable without Isaac Gym
 (finetune_velocity/tests/test_strike.py): the goals, the timed reference, and the per-env metrics from the recorded
 states. README section 29."""
+import re
+
 import numpy as np
 
 import strike as st
@@ -10,6 +12,8 @@ WINDOWS = {"J50": 3, "J100": 6, "J300": 18}  # control steps after contact over 
 TOUCH = 2e-4  # m of fixture travel that counts as contact (0.18 N on the gauge at K 900 N/m)
 MOVE, END = 2, 3  # trajectory_env phases
 TABLE_TOP = 0.38 + 0.15
+APPROACH = 0.05  # m above the surface: the approach window for the speed kept at contact
+PUSH_FROM, PUSH_TO = 6, 12  # steps after contact over which the push is measured (100-200 ms)
 
 
 def timed_reference(tr: dict) -> dict:
@@ -98,34 +102,88 @@ def env_metrics(*, kind: str, fixture: str, hammer: str, P, idx_top, n_goals: in
         k = int(first_touch[0])
         r["first_touch"] = {"step": k, "obj": obj[k, :3].tolist(), "face": face[k].tolist(), "palm": palm[k].tolist(),
                             "x_mm": float(1000 * x[k])}
-    r["dropped"] = bool(len(s_idx) and (obj[s_idx[0]:t_end, 2] < TABLE_TOP + 0.03).any())
+    low = np.where(obj[:t_end, 2] < TABLE_TOP + 0.03)[0]  # the hammer's origin near the table: dropped or tipped
+    low = low[low >= s_idx[0]] if len(s_idx) else low[:0]
+    r["dropped"] = bool(len(low))
+    if len(low):
+        r["drop_step"] = int(low[0])
     c_idx = [int(k) for k in first_touch if len(s_idx) and k >= s_idx[0]]
     r["contact"] = bool(len(c_idx))
-    if c_idx:
-        c = c_idx[0]
-        r["contact_step"] = c
-        r["time_to_contact"] = (c - s_idx[0]) * DT
-        r["face_offset_xy"] = float(horiz[c])
-        r["face_height_at_contact"] = float(face[c, 2] - P[2])
-        # normal speed of the face just before contact: finite difference of the face height over the step before the
-        # contact step (the root velocity in the state may refer to the center of mass, not the frame origin)
-        r["contact_speed"] = float((face[c - 2, 2] - face[c - 1, 2]) / DT) if c >= 2 else None
-        vface = obj[c - 1, 7:10] + np.cross(obj[c - 1, 10:13], rf[c - 1])
-        r["contact_speed_state"] = float(-vface[2])
-        r["contact_tilt_deg"] = float(np.degrees(np.arccos(np.clip(-(R[c] @ np.asarray(hm.face_normal))[2], -1, 1))))
-        if fixture == "gauge":  # the plate's spring and damper give the support force (section 29.1)
-            for key, w in WINDOWS.items():
-                a, b = max(c - 1, 0), min(c + w, t_end - 1)
-                r[key] = float(-K * x[a:b + 1].sum() * DT - C * (x[b] - x[a]))
-                r[key + "_complete"] = bool(c + w <= t_end - 1)
-            r["peak_force"] = float(K * max(0.0, -x[c:min(c + 7, t_end)].min()))
-            push = x[c + 12:min(c + 31, t_end)]
-            r["push_force"] = float(K * -push.mean()) if len(push) else None
-        else:  # the nail: driven depth 50 ms, 100 ms (the impact; scored) and 0.5 s (impact and any pushing after it)
-            r["nail_depth_50"] = float(-x[min(c + 3, t_end - 1)])
-            r["nail_depth_100"] = float(-x[min(c + 6, t_end - 1)])
-            r["nail_depth"] = float(-x[min(c + 30, t_end - 1)])
+    if not c_idx:
+        return r
+    c = c_idx[0]
+    fz = face[:, 2] - P[2]  # face height above the surface
+    r["contact_step"] = c
+    r["time_to_contact"] = (c - s_idx[0]) * DT
+    r["face_offset_xy"] = float(horiz[c])
+    r["face_height_at_contact"] = float(fz[c])
+    if len(low):
+        r["drop_after_contact_s"] = float((low[0] - c) * DT)
+    # --- the strike itself, from the hammer's motion (independent of the fixture and of any push after contact) ---
+    # downward face speed per step by finite differences of the face height (the root velocity in the state may refer
+    # to the center of mass, not the frame origin); u[k] is the speed over step k-1 -> k
+    u = np.full(len(fz), np.nan)
+    u[1:] = (fz[:-1] - fz[1:]) / DT
+    r["contact_speed"] = float(u[c - 1]) if c >= 2 else None  # over the step before the contact step
+    vface = obj[c - 1, 7:10] + np.cross(obj[c - 1, 10:13], rf[c - 1])
+    r["contact_speed_state"] = float(-vface[2])
+    near = [k for k in range(max(1, c - 60), c) if fz[k] <= APPROACH]  # the last 5 cm before contact
+    if near and r["contact_speed"] is not None:
+        peak = float(np.nanmax(u[near]))
+        r["approach_peak_speed"] = peak
+        # share of the approach's peak speed still there at contact: ~1 for a strike, small when the hammer is
+        # slowed down and placed on the surface
+        r["speed_kept"] = float(r["contact_speed"] / peak) if peak > 1e-3 else None
+    r["momentum"] = float(hammer_mass(hammer) * r["contact_speed"]) if r["contact_speed"] is not None else None
+    r["contact_tilt_deg"] = float(np.degrees(np.arccos(np.clip(-(R[c] @ np.asarray(hm.face_normal))[2], -1, 1))))
+    # what was recorded around the contact, so that any measure can be recomputed later without running again
+    r["trace"] = {"x_mm": (1000 * x[max(c - 5, 0):min(c + 61, t_end)]).round(4).tolist(),
+                  "face_mm": (1000 * fz[max(c - 40, 0):min(c + 10, t_end)]).round(3).tolist(),
+                  "x_from": max(c - 5, 0) - c, "face_from": max(c - 40, 0) - c}
+    if fixture == "gauge":  # the plate's spring and damper give the support force (section 29.1)
+        for key, w in WINDOWS.items():
+            a, b = max(c - 1, 0), min(c + w, t_end - 1)
+            r[key] = float(gauge_impulse(x, a, b, K, C))
+            r[key + "_complete"] = bool(c + w <= t_end - 1)
+        r["peak_force"] = float(K * max(0.0, -x[c:min(c + 7, t_end)].min()))
+        split = impact_push_split(x, c, t_end, K, C)
+        if split is not None:
+            r.update(split)
+    else:  # the nail: driven depth 50 ms, 100 ms (the impact) and 0.5 s (impact and any pushing after it)
+        r["nail_depth_50"] = float(-x[min(c + 3, t_end - 1)])
+        r["nail_depth_100"] = float(-x[min(c + 6, t_end - 1)])
+        r["nail_depth"] = float(-x[min(c + 30, t_end - 1)])
     return r
+
+
+def hammer_mass(hammer: str) -> float:
+    """Total mass (kg) from the hammer's URDF, as the simulation loads it."""
+    urdf = (st.REPO / "assets" / st.HAMMERS[hammer].urdf).read_text()
+    return float(sum(float(m) for m in re.findall(r'<mass value="([^"]+)"', urdf)))
+
+
+def gauge_impulse(x: np.ndarray, a: int, b: int, K: float, C: float) -> float:
+    """Impulse of the gauge's support force (spring K, damper C) over steps a..b (section 29.1)."""
+    return -K * x[a:b + 1].sum() * DT - C * (x[b] - x[a])
+
+
+def impact_push_split(x: np.ndarray, c: int, t_end: int, K: float, C: float):
+    """Split the gauge impulse after contact into the impact and the push that follows it.
+
+    push_force: the mean support force 100-200 ms after contact (steps c+6 .. c+12), when the plate's response to the
+    impact has died out (time constant sqrt(M/K) = 24 ms at K 900 N/m, M 0.5 kg): what the arm keeps pressing with.
+    impact_impulse: J100 (the contact step and the 100 ms after it, steps c-1 .. c+6) minus what the steady push alone
+    would read over the same steps: a plate sitting at the push's deflection x_ss from contact on (its spring impulse
+    plus the damper's C*|x_ss| for moving the plate down there). The arm's push builds up over the first steps, so
+    this subtracts somewhat too much when the push rises slowly (checked with pushes added after contact in
+    replay_strike.py, README section 29.4)."""
+    if c + PUSH_TO > t_end - 1 or c < 1:
+        return None
+    x_ss = float(x[c + PUSH_FROM:c + PUSH_TO + 1].mean())
+    push = gauge_impulse(x, c + PUSH_FROM, c + PUSH_TO, K, C) / ((PUSH_TO - PUSH_FROM + 1) * DT)
+    xa = x.astype(float).copy()
+    xa[c:] -= x_ss
+    return {"push_force": float(push), "impact_impulse": float(gauge_impulse(xa, c - 1, c + 6, K, C))}
 
 
 def mean_of(results, key):

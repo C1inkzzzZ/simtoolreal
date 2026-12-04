@@ -14,11 +14,12 @@ commanded speed v*. All envs in one run use the same v*; run once per v*.
       --beyond 0.02 puts the last goal 2 cm past the surface
   timed policies (SimToolRealTrajectoryTimed, v4 / v4.1): the strike as the time-indexed reference with velocities
 
-Per env (logs to <out>/<name>.json): lifted, reached the top pose (the strike started), the first contact after that,
-the face position there (offset from P), the face's normal speed just before it (finite difference of the face
-position), the gauge impulse over 50 / 100 / 300 ms from contact (J = -K*sum(x)*dt - C*(x_end - x_start), section
-29.1), the peak gauge force within 100 ms, the sustained push 0.2-0.5 s after contact, the nail's driven depth, drops,
-contact before the strike. Success against a target impulse is scored over all runs by summarize_strike_eval.py.
+Per env (logs to <out>/<name>.json; strike_eval_lib.env_metrics): lifted, reached the top pose (the strike started),
+the first contact after that, contact before it, drops. The strike from the hammer's motion: the face's normal speed
+just before contact (finite difference of the face position), the share of the approach's peak speed kept at contact
+(a strike keeps it, a placed hammer does not), the momentum. Gauge: impulse over 50 / 100 / 300 ms, split into the
+impact and the push that follows it; nail (hold 20 N): depth at 50 ms, 100 ms, 0.5 s. The fixture and face traces
+around the contact are stored too. Tables and scores: summarize_strike_eval.py.
 
     python finetune_velocity/force_eval/run_strike_eval.py --name released_mallet_hammer_gauge_v0.3 --policy released \
         --config pretrained_policy/config.yaml --checkpoint pretrained_policy/model.pth --hammer mallet_hammer \
@@ -52,6 +53,10 @@ from strike_eval_lib import DT, build_goals, env_metrics, mean_of, timed_referen
 Z_OFFSET = 0.03  # dextoolbench/eval_isaacgym.py's default: the start pose is raised 3 cm above the table
 EVAL_TASK = {"SimToolReal": "SimToolRealStrikeEval", "SimToolRealTrajectoryTimed": "SimToolRealTrajectoryTimedStrikeEval"}
 GAUGE_M = 0.5
+METRIC_KEYS = ("goals_reached", "min_kp_dist_lift", "max_obj_z", "min_dist_to_top", "time_to_contact", "contact_speed",
+               "contact_speed_state", "approach_peak_speed", "speed_kept", "momentum", "face_offset_xy",
+               "contact_tilt_deg", "J50", "J100", "J300", "impact_impulse", "push_force", "peak_force",
+               "nail_depth_50", "nail_depth_100", "nail_depth", "drop_after_contact_s")
 
 
 def main():
@@ -64,7 +69,9 @@ def main():
     ap.add_argument("--fixture", default="gauge", choices=["gauge", "nail"])
     ap.add_argument("--speed", type=float, default=0.3)
     ap.add_argument("--beyond", type=float, default=0.0, help="pose policies: last goal this far past the surface")
-    ap.add_argument("--hold", type=float, default=2.0, help="nail hold force (N)")
+    ap.add_argument("--hold", type=float, default=20.0,
+                    help="nail hold force (N); above what the arms keep pressing with (v4 ~12 N), so that only the "
+                         "impact can drive the nail, as with a real nail (README section 29.4)")
     ap.add_argument("--K", type=float, default=900.0, help="gauge stiffness (N/m)")
     ap.add_argument("--rise", type=float, default=0.10, help="approach height above the lift and top poses (m)")
     ap.add_argument("--envs", type=int, default=32)
@@ -184,9 +191,7 @@ def main():
                "per_goal_time_limit": int(env.max_episode_length)}
     for key in ("lifted", "started", "contact", "dropped", "early_contact", "episode_reset"):
         summary[key] = mean_of(results, key)[0]
-    for key in ("goals_reached", "min_kp_dist_lift", "max_obj_z", "min_dist_to_top", "contact_speed",
-                "contact_speed_state", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
-                "push_force", "nail_depth", "contact_tilt_deg"):
+    for key in METRIC_KEYS:
         summary[key] = mean_of(results, key)
     if kind == "timed" and "ref" in strike_cfg:
         summary["reference_contact_time"] = strike_cfg["ref"]["contact_time"]
@@ -206,9 +211,7 @@ def main():
         med = {k: np.round(np.median([f[k] for f in ft], axis=0), 3).tolist() for k in ("step", "obj", "face", "palm")}
         print(f"  first contacts of all ({len(ft)} envs), medians: step {med['step']}, hammer {med['obj']}, "
               f"face {med['face']}, palm {med['palm']}  (contact point {np.round(P, 3).tolist()})")
-    for key in ("goals_reached", "min_kp_dist_lift", "max_obj_z", "min_dist_to_top", "contact_speed",
-                "contact_speed_state", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
-                "push_force", "nail_depth", "contact_tilt_deg"):
+    for key in METRIC_KEYS:
         m, s, k = summary[key]
         if k:
             print(f"  {key:20s} {m:8.4f} +- {s:.4f}  (n {k})")

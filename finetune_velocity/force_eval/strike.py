@@ -4,8 +4,11 @@ A strike, in world coordinates (z up), for a hammer from DexToolBench:
   hold   the hammer at the top pose (face down, straight above the contact point P) for `hold_s`
   swing  the face moves straight down along the surface normal, accelerating at `a_max` to the impact speed v*; the
          last `run_in` m before contact are at v*
-  hit    the face reaches the contact point P at v* and the reference keeps going `follow` m past it (the strike is meant
-         to go through, as in Leo's tasks), then decelerates at `a_max` to rest
+  hit    the face reaches the contact point P at v*; from there the reference decelerates uniformly and stops `through`
+         m past P (2 cm, the same as the released model's last pose goal with --beyond 0.02). The strike goes through
+         the surface, as in Leo's tasks: a reference that stopped at the surface would show the timed policies a stop in
+         their preview (0.1 / 0.25 / 0.5 s ahead) and they would slow down before contact, i.e. place the hammer instead
+         of striking (README section 29.4)
   rest   the reference stays at the final pose for `rest_s`
 The orientation stays the strike orientation throughout: a pure translation, so the head and the face move together
 and the head never exceeds v*. (A first version tilted the head back 25 deg at the top and unwound the tilt during the
@@ -110,32 +113,33 @@ def strike_rotation(hammer: Hammer) -> np.ndarray:
     return np.stack([x, y, z], axis=1)
 
 
-def speed_profile(v_star: float, a_max: float, run_in: float, follow: float):
-    """Distance travelled by the face along the swing as a function of time, from rest to rest.
+def speed_profile(v_star: float, a_max: float, run_in: float, through: float):
+    """Distance travelled by the face along the swing as a function of time, from rest to rest: accelerate at a_max to
+    v*, `run_in` m at v*, contact, then a uniform deceleration that stops `through` m past the contact point.
 
-    Returns (times of the phase boundaries, function s(t)). s = 0 at the top; contact at s_c = d_acc + run_in."""
+    Returns (times of the phase boundaries, s(t), v(t)). s = 0 at the top; contact at s_c = d_acc + run_in."""
     d_acc = v_star ** 2 / (2 * a_max)
     t_acc = v_star / a_max
     s_c = d_acc + run_in
     t_c = t_acc + run_in / v_star
-    t_f = t_c + follow / v_star
-    t_end = t_f + t_acc
+    a_stop = v_star ** 2 / (2 * through)
+    t_end = t_c + v_star / a_stop
 
     def s(t):
         t = np.clip(t, 0.0, t_end)
         return np.where(t < t_acc, 0.5 * a_max * t ** 2,
-                        np.where(t < t_f, d_acc + v_star * (t - t_acc),
-                                 s_c + follow + v_star * (t - t_f) - 0.5 * a_max * (t - t_f) ** 2))
+                        np.where(t < t_c, d_acc + v_star * (t - t_acc),
+                                 s_c + v_star * (t - t_c) - 0.5 * a_stop * (t - t_c) ** 2))
 
     def v(t):
         t = np.clip(t, 0.0, t_end)
-        return np.where(t < t_acc, a_max * t, np.where(t < t_f, v_star, v_star - a_max * (t - t_f)))
+        return np.where(t < t_acc, a_max * t, np.where(t < t_c, v_star, v_star - a_stop * (t - t_c)))
 
-    return {"t_acc": t_acc, "t_contact": t_c, "t_follow": t_f, "t_end": t_end, "s_contact": s_c}, s, v
+    return {"t_acc": t_acc, "t_contact": t_c, "t_end": t_end, "s_contact": s_c, "a_stop": a_stop}, s, v
 
 
 def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: float = 3.0, run_in: float = 0.06,
-                follow: float = 0.02, hold_s: float = 1.0, rest_s: float = 0.5, dt: float = DT) -> dict:
+                through: float = 0.02, hold_s: float = 1.0, rest_s: float = 0.5, dt: float = DT) -> dict:
     """The strike trace, sampled every control step. Arrays over steps:
     obj_pos (T,3), obj_quat (T,4 xyzw), head (T,3), head_vel (T,3), face (T,3), phase (T,) str; plus scalars."""
     hm = HAMMERS[hammer_name]
@@ -144,7 +148,7 @@ def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: floa
     R0 = strike_rotation(hm)
     face_l = np.asarray(hm.face, float)
     head_l = np.array([hm.head_x, 0.0, 0.0])
-    times, s_fn, v_fn = speed_profile(v_star, a_max, run_in, follow)
+    times, s_fn, v_fn = speed_profile(v_star, a_max, run_in, through)
 
     t_swing = np.arange(0.0, times["t_end"] + 1e-9, dt)
     n_hold, n_rest = int(round(hold_s / dt)), int(round(rest_s / dt))
@@ -164,7 +168,7 @@ def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: floa
     phase[n_hold:n_hold + len(t_swing)][t_swing >= times["t_contact"]] = "through"
     q0 = quat_from_matrix(R0)
     return {
-        "hammer": hammer_name, "contact": P, "normal": N, "v_star": v_star, "a_max": a_max, "dt": dt,
+        "hammer": hammer_name, "contact": P, "normal": N, "v_star": v_star, "a_max": a_max, "through": through, "dt": dt,
         "obj_pos": obj_pos, "obj_quat": np.repeat(q0[None], len(t_all), axis=0), "head": head,
         "head_vel": head_vel, "face": face, "face_speed": np.where(sw | (phase == "through"), v_fn(t_all), 0.0),
         "phase": phase, "hit_idx": hit_idx, "hit_time": n_hold * dt + times["t_contact"],
