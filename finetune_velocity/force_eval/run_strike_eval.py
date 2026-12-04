@@ -97,6 +97,10 @@ def main():
                     help="diagnostic: 'dtb' gives DexToolBench swing_down's own goals instead of the strike")
     ap.add_argument("--plain-env", action="store_true",
                     help="diagnostic: the policy's own task class, without the evaluation env (no fixture)")
+    ap.add_argument("--zero-steps", type=int, default=1,
+                    help="zero-action steps before the policy starts (dextoolbench/eval_isaacgym.py does 2 before its first episode)")
+    ap.add_argument("--trace", default=None,
+                    help="diagnostic: write env 0's per-step obs, actions, success count, keypoint distance and object pose here")
     args = ap.parse_args()
     device = "cuda"
 
@@ -159,14 +163,24 @@ def main():
     policy = RlPlayer(env.num_obs, 29, args.config, args.checkpoint, device, env.num_envs)
 
     n, T = env.num_envs, int(args.seconds / DT)
-    obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
+    for _ in range(args.zero_steps):
+        obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
+    trace = {"obs": [obs[0].tolist()], "act": [], "successes": [], "kpd": [], "progress": [], "obj": []}
     rec = {k: [] for k in ("x", "obj", "started", "lifted", "progress", "palm", "kpd", "goal_i")}
     print(f"[strike eval] success tolerance {env.success_tolerance} (x keypoint scale {env.keypoint_scale}), "
           f"goals {len(goals)} ({args.goals}), env class {type(env).__name__}, envs {n}, "
           f"episode length {env.max_episode_length}", flush=True)
     t0 = time.time()
     for t in range(T):
-        obs = env.step(policy.get_normalized_action(obs, deterministic_actions=True))[0]["obs"]
+        act = policy.get_normalized_action(obs, deterministic_actions=True)
+        obs = env.step(act)[0]["obs"]
+        if args.trace:
+            trace["act"].append(act[0].tolist())
+            trace["obs"].append(obs[0].tolist())
+            trace["successes"].append(int(env.successes[0]))
+            trace["kpd"].append(float(env.keypoints_max_dist_fixed_size[0]))
+            trace["progress"].append(int(env.progress_buf[0]))
+            trace["obj"].append(env.object_state[0, :7].tolist())
         rec["x"].append(torch.zeros(n, device=device) if args.plain_env else env.fixture_state()[:, 0].clone())
         rec["obj"].append(env.object_state[:, :13].clone())
         if kind == "timed":
@@ -183,6 +197,10 @@ def main():
             print(f"[strike eval] step {t + 1}/{T} ({time.time() - t0:.0f} s), started "
                   f"{rec['started'][-1].float().mean():.2f}, goals reached (mean) "
                   f"{rec['goal_i'][-1].float().mean():.1f}", flush=True)
+    if args.trace:
+        Path(args.trace).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.trace).write_text(json.dumps(trace))
+        print(f"[strike eval] trace of env 0 written to {args.trace}")
     x = torch.stack(rec["x"], 1).cpu().numpy()  # (n, T)
     obj = torch.stack(rec["obj"], 1).cpu().numpy()  # (n, T, 13)
     started = torch.stack(rec["started"], 1).cpu().numpy()
