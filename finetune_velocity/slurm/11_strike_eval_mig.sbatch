@@ -8,8 +8,8 @@
 #       finetune_velocity/slurm/11_strike_eval_mig.sbatch
 #   sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 # RUN + EPOCH: CONFIG=runs/<RUN>/config.yaml and the checkpoint runs/<RUN>/nn/last_<RUN>_ep_<EPOCH>_*.pth.
-# Results: evals/strike_eval2/<POLICY>_<hammer>_<fixture>_v<speed>[_beyond<b>].json; the summary of all runs so far at
-# the end of the log (python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval2).
+# Results: evals/strike_eval3/<POLICY>_<hammer>_<fixture>_v<speed>[_beyond<b>].json; the summary of all runs so far at
+# the end of the log (python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval3).
 #SBATCH --job-name=strike_eval
 #SBATCH --account=cmsc848x-class
 #SBATCH --partition=gpu
@@ -21,7 +21,7 @@
 source finetune_velocity/slurm/_common.sh
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 FE=finetune_velocity/force_eval
-OUT=${OUT:-evals/strike_eval2}  # evals/strike_eval: the first full run (29.3)
+OUT=${OUT:-evals/strike_eval3}  # evals/strike_eval, evals/strike_eval2: the runs of 29.4, 29.5
 if [ -n "${RUN}" ]; then
     CONFIG=${CONFIG:-runs/${RUN}/config.yaml}
     matches=( runs/${RUN}/nn/last_${RUN}_ep_${EPOCH:?set EPOCH with RUN}_*.pth )

@@ -13,6 +13,7 @@ TOUCH = 2e-4  # m of fixture travel that counts as contact (0.18 N on the gauge 
 MOVE, END = 2, 3  # trajectory_env phases
 TABLE_TOP = 0.38 + 0.15
 APPROACH = 0.05  # m above the surface: the approach window for the speed kept at contact
+GEOM_TOL = 0.002  # m: a hammer point this close above the fixture's top counts as contact
 PUSH_FROM, PUSH_TO = 6, 12  # steps after contact over which the push is measured (100-200 ms)
 
 
@@ -90,11 +91,27 @@ def env_metrics(*, kind: str, fixture: str, hammer: str, P, idx_top, n_goals: in
         r["start_step"] = int(s_idx[0])
     r["min_dist_to_top"] = float(np.linalg.norm(obj[:t_end, :3] - np.asarray(top_pos), axis=1).min())
     horiz = np.linalg.norm(face[:, :2] - P[:2], axis=1)
-    if fixture == "gauge":
-        touch = x < -TOUCH
-    else:  # the nail moves only above its hold force: a lighter touch is seen from the face position
-        touch = (x < -TOUCH) | ((face[:, 2] <= P[2] + 0.003) & (horiz < 0.02))
-    touch = touch.copy()
+    # contact: any point of the hammer's collision meshes over the fixture's struck part and within GEOM_TOL of its top
+    # (which moves with the fixture), or the fixture moved. Not the fixture's motion alone: a light touch (the 48-g claw
+    # hammer, or a placed hammer) moves the gauge less than TOUCH, and the 20-N nail not at all, so that contact was
+    # seen only once the arm pressed hard enough, too late to measure the speed it arrived with (README section 29.5)
+    touch = x < -TOUCH
+    lo, hi = st.fixture_box(fixture, P)
+    pts = _points(hammer)
+    face_pts, r_face = _face(hammer)
+    for k in range(t_end):
+        if touch[k]:
+            continue
+        top_k = P[2] + x[k] + GEOM_TOL
+        W = obj[k, :3] + pts @ R[k].T  # any vertex over the struck part (edges, rims, the plate)
+        over = (W[:, 0] >= lo[0]) & (W[:, 0] <= hi[0]) & (W[:, 1] >= lo[1]) & (W[:, 1] <= hi[1])
+        if (over & (W[:, 2] <= top_k)).any():
+            touch[k] = True
+            continue
+        # the flat face over a part smaller than it (the nail head): the mesh has vertices only on the face's rim
+        F = obj[k, :3] + face_pts @ R[k].T
+        d = np.linalg.norm(np.maximum(np.maximum(lo[:2] - face[k, :2], face[k, :2] - hi[:2]), 0.0))
+        touch[k] = bool(F[:, 2].min() <= top_k and d <= r_face)
     touch[t_end:] = False
     first_touch = np.where(touch)[0]
     r["early_contact"] = bool(len(first_touch) and (not len(s_idx) or first_touch[0] < s_idx[0]))
@@ -107,7 +124,9 @@ def env_metrics(*, kind: str, fixture: str, hammer: str, P, idx_top, n_goals: in
     r["dropped"] = bool(len(low))
     if len(low):
         r["drop_step"] = int(low[0])
-    c_idx = [int(k) for k in first_touch if len(s_idx) and k >= s_idx[0]]
+    # the strike: the first contact that begins at or after the start (a contact going on since before does not count)
+    onset = touch & ~np.r_[False, touch[:-1]]
+    c_idx = [int(k) for k in np.where(onset)[0] if len(s_idx) and k >= s_idx[0]]
     r["contact"] = bool(len(c_idx))
     if not c_idx:
         return r
@@ -146,14 +165,35 @@ def env_metrics(*, kind: str, fixture: str, hammer: str, P, idx_top, n_goals: in
             r[key] = float(gauge_impulse(x, a, b, K, C))
             r[key + "_complete"] = bool(c + w <= t_end - 1)
         r["peak_force"] = float(K * max(0.0, -x[c:min(c + 7, t_end)].min()))
-        split = impact_push_split(x, c, t_end, K, C)
-        if split is not None:
-            r.update(split)
+        if c + PUSH_TO <= t_end - 1:  # what the arm keeps pressing with 100-200 ms after contact
+            r["push_force"] = float(gauge_impulse(x, c + PUSH_FROM, c + PUSH_TO, K, C) / ((PUSH_TO - PUSH_FROM + 1) * DT))
     else:  # the nail: driven depth 50 ms, 100 ms (the impact) and 0.5 s (impact and any pushing after it)
         r["nail_depth_50"] = float(-x[min(c + 3, t_end - 1)])
         r["nail_depth_100"] = float(-x[min(c + 6, t_end - 1)])
         r["nail_depth"] = float(-x[min(c + 30, t_end - 1)])
     return r
+
+
+_PTS = {}
+
+
+def _points(hammer: str) -> np.ndarray:
+    if hammer not in _PTS:
+        _PTS[hammer] = st.collision_points(st.HAMMERS[hammer])
+    return _PTS[hammer]
+
+
+_FACE = {}
+
+
+def _face(hammer: str):
+    """The collision vertices of the face (object y within 3 mm of the face) and the face's radius."""
+    if hammer not in _FACE:
+        hm = st.HAMMERS[hammer]
+        p = _points(hammer)
+        f = p[p[:, 1] < hm.face[1] + 0.003]
+        _FACE[hammer] = (f, float(np.linalg.norm(f[:, [0, 2]] - np.asarray(hm.face)[[0, 2]], axis=1).max()))
+    return _FACE[hammer]
 
 
 def hammer_mass(hammer: str) -> float:
@@ -165,25 +205,6 @@ def hammer_mass(hammer: str) -> float:
 def gauge_impulse(x: np.ndarray, a: int, b: int, K: float, C: float) -> float:
     """Impulse of the gauge's support force (spring K, damper C) over steps a..b (section 29.1)."""
     return -K * x[a:b + 1].sum() * DT - C * (x[b] - x[a])
-
-
-def impact_push_split(x: np.ndarray, c: int, t_end: int, K: float, C: float):
-    """Split the gauge impulse after contact into the impact and the push that follows it.
-
-    push_force: the mean support force 100-200 ms after contact (steps c+6 .. c+12), when the plate's response to the
-    impact has died out (time constant sqrt(M/K) = 24 ms at K 900 N/m, M 0.5 kg): what the arm keeps pressing with.
-    impact_impulse: J100 (the contact step and the 100 ms after it, steps c-1 .. c+6) minus what the steady push alone
-    would read over the same steps: a plate sitting at the push's deflection x_ss from contact on (its spring impulse
-    plus the damper's C*|x_ss| for moving the plate down there). The arm's push builds up over the first steps, so
-    this subtracts somewhat too much when the push rises slowly (checked with pushes added after contact in
-    replay_strike.py, README section 29.4)."""
-    if c + PUSH_TO > t_end - 1 or c < 1:
-        return None
-    x_ss = float(x[c + PUSH_FROM:c + PUSH_TO + 1].mean())
-    push = gauge_impulse(x, c + PUSH_FROM, c + PUSH_TO, K, C) / ((PUSH_TO - PUSH_FROM + 1) * DT)
-    xa = x.astype(float).copy()
-    xa[c:] -= x_ss
-    return {"push_force": float(push), "impact_impulse": float(gauge_impulse(xa, c - 1, c + 6, K, C))}
 
 
 def mean_of(results, key):

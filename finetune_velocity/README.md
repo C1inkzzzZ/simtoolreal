@@ -34,7 +34,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
-| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed | Setup fixed (29.3), parity with DexToolBench's own evaluation confirmed. First full run: v4 / v4.1 strike at the commanded speed (slope of contact speed on command 0.94 / 0.91 with the claw), the released model does not (≈ 0; it places the hammer); the impulse then mostly measured pressing after contact, so the measures were redesigned around the strike itself (29.4) | 29–29.4 |
+| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed | Setup fixed (29.3), parity with DexToolBench's own evaluation confirmed. First full run: v4 / v4.1 strike at the commanded speed (slope of contact speed on command 0.94 / 0.91 with the claw), the released model does not (≈ 0; it places the hammer); the impulse then mostly measured pressing after contact, so the measures were redesigned around the strike itself (29.4) | 29–29.5 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2085,5 +2085,63 @@ sbatch --export=ALL,POLICY=released,CONFIG=pretrained_policy/config.yaml,CKPT=pr
 sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval2
+```
+
+### 29.5 Second run: the impact cannot be read from the fixtures; contact seen from the hammer
+
+**Second run** (jobs 24414844-46, `evals/strike_eval2`, with the changes of 29.4). Findings:
+
+1. **The impact/push split failed**: the "impact impulse" came out negative in every run (−0.03 to −0.62 N·s). The
+   arm's push builds up over the first 0.1 s, so subtracting the steady push from contact on removes far more than the
+   push actually contributed. Behind this is a physical fact: the hammer's own momentum at contact, m·v_c, is
+   0.001-0.015 N·s (claw) and 0.03-0.14 N·s (mallet), while the press after contact delivers 0.4-0.8 N·s within
+   100 ms. At 0.2-0.4 m/s the impact is a small part of any fixture reading, and a soft gauge sampled at 60 Hz cannot
+   separate it. The split, and its check without the robot (`validate_split.py`, job 24414843, which also crashed on
+   a case whose contact moved the plate less than the 0.2-mm threshold), were removed.
+2. **The 20-N nail did not stop the pressing**: v4 drove it 5-14 mm within 0.5 s. Against a rigid obstacle the
+   tracking error stays large, and the timed policies press with more than 20 N (on the yielding gauge they settle
+   at ~8 N).
+3. **Contact was seen too late where the fixture barely moves**: contact counted only once the fixture moved 0.2 mm
+   (0.18 N on the gauge; 20 N on the nail). On the nail, and for light touches on the gauge (claw hammer, placed
+   hammers), the contact step came only once the arm pressed hard, after the hammer had stopped: e.g. v4 and v4.1 on
+   the nail "arrived" at 0.001-0.02 m/s (kept 0.0-0.06), while on the gauge the same policies arrived at 0.2-0.4 m/s.
+   So the nail rows and the claw rows of this run are not valid.
+
+Valid in this run, with heavy strikes that move the plate at once (mallet on the gauge):
+
+| policy | contact speed v_c at v\* 0.2 / 0.3 / 0.4 | slope of v_c on v\* | median \|v_c − v\*\| / v\* | m·v_c (N·s) | push (N) | dropped |
+|---|---|---|---|---|---|---|
+| released | 0.129 / 0.095 / 0.112 | −0.08 | 0.67 | 0.03-0.04 | 3.0-3.7 | 0 |
+| released, last goal 2 cm past | 0.124 / 0.156 / 0.176 | 0.29 | 0.48 | 0.04-0.06 | 5.5-6.2 | 0.41-0.50 (9-11 s after contact) |
+| v4 | 0.212 / 0.279 / 0.292 | 0.34 | 0.15 | 0.07-0.10 | 7.6-8.4 | 0-0.09 |
+| v4.1 | 0.212 / 0.317 / 0.420 | **1.02** | **0.09** | 0.07-0.14 | 4.8-6.0 | 0 |
+
+With the reference now stopping 2 cm past the surface for all, v4.1 strikes the mallet at the commanded speed across
+the whole range (errors 7-10%), v4 saturates near 0.29 m/s, and the released model stays at ~0.1 m/s whatever is
+commanded. The hammer drops seen in the first run were mostly long after the strike (v4 claw: ~2.1 s after contact;
+released with the 2-cm goal: 9-11 s), not part of it.
+
+**Changes for the third run:**
+- **Contact from the hammer's geometry** (`strike_eval_lib.env_metrics`): a contact begins at the first step after
+  the start where a collision-mesh vertex of the hammer over the fixture's struck part, or the face (as a disk, for
+  the nail head, which is smaller than the face and lies between the mesh's rim vertices), comes within 2 mm of the
+  fixture's top, or the fixture moves; a contact already going on before the start does not count. The contact speed
+  is the face's speed over the step before that. Tested with contacts that do not move the fixture (gauge and nail).
+- **The strike is scored from the hammer's motion only**: contact speed against v\*, the speed kept from the
+  approach, and the momentum m·v_c (the impulse the hammer alone delivers when the surface stops it). Speed-accurate
+  strike = struck with |v_c − v\*| ≤ 15% v\* (nail: face within 1.2 cm). "Kept" is reported but not required:
+  v4.1 hits the mallet within 7-10% of v\* yet keeps only 0.66-0.81 of its approach peak, because it overshoots on the
+  way down and slows to v\* before contact.
+- **Pressing is reported separately**: gauge push 100-200 ms after contact, J100; nail depth (mostly pressing).
+- The force-related measure the project can defend at these speeds is the hammer's momentum at contact (and the
+  contact speed that sets it). A measurable impact on a fixture needs strikes several times faster than the 0.4 m/s
+  the policies were trained for.
+
+**Run:**
+```bash
+sbatch --export=ALL,POLICY=released,CONFIG=pretrained_policy/config.yaml,CKPT=pretrained_policy/model.pth,BEYOND=0.02 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval3
 ```
 

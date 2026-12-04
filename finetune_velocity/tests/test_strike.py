@@ -179,6 +179,10 @@ def test_env_metrics():
     ph[220:] = lib.MOVE
     r4 = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "kind": "timed", "phase": ph})
     assert r4["start_step"] == 220 and r4["contact"]
+    # a contact that does not move the fixture (a light touch on the gauge, the 20-N nail): seen from the hammer's mesh
+    for fx in ("gauge", "nail"):
+        rn = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "fixture": fx, "x": np.zeros(T)})
+        assert rn["contact"] and rn["contact_step"] == c and abs(rn["contact_speed"] - 0.3) < 1e-9, (fx, rn)
     assert abs(r["speed_kept"] - 1.0) < 1e-9 and abs(r["momentum"] - 0.333 * 0.3) < 1e-9
     assert r["trace"]["x_from"] == -5 and len(r["trace"]["face_mm"]) == 50
     # a placed hammer: slowed from 0.3 to 0.03 m/s over the last 5 cm -> little of the approach speed kept
@@ -192,17 +196,13 @@ def test_env_metrics():
     obj2[:, 2] = fz2 - face_l[2]
     rp = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "obj": obj2})
     assert rp["contact"] and rp["speed_kept"] < 0.25, rp["speed_kept"]
-    # impact / push split: an impact pulse on top of a 10 N push that starts at contact
+    # push: a steady 10 N press after contact reads 10 N 100-200 ms after contact
     xs = np.zeros(T)
     xs[c:] = -10.0 / K
-    xs[c:c + 20] += -0.004 * np.exp(-np.arange(20) / 1.5)
     rs = lib.env_metrics(reset=np.zeros(T, bool), **{**common, "x": xs})
-    j_pulse = lib.gauge_impulse(np.where(np.arange(T) >= c, xs + 10.0 / K, 0.0), c - 1, c + 6, K, C)
-    assert abs(rs["push_force"] - 10.0) < 0.2, rs["push_force"]
-    assert abs(rs["impact_impulse"] - j_pulse) < 0.1 * j_pulse, (rs["impact_impulse"], j_pulse)
-    print(f"    J100 {r['J100']:.4f}, peak {r['peak_force']:.2f} N, contact speed {r['contact_speed']:.3f} m/s, kept "
-          f"{r['speed_kept']:.2f} (placed: {rp['speed_kept']:.2f}); split: impact {rs['impact_impulse']:.4f} "
-          f"(pulse alone {j_pulse:.4f}), push {rs['push_force']:.2f} N")
+    assert abs(rs["push_force"] - 10.0) < 1e-6, rs["push_force"]
+    print(f"    J100 {r['J100']:.4f}, contact speed {r['contact_speed']:.3f} m/s, kept {r['speed_kept']:.2f} "
+          f"(placed: {rp['speed_kept']:.2f}), push {rs['push_force']:.2f} N")
 
 
 if __name__ == "__main__":

@@ -17,8 +17,9 @@ commanded speed v*. All envs in one run use the same v*; run once per v*.
 Per env (logs to <out>/<name>.json; strike_eval_lib.env_metrics): lifted, reached the top pose (the strike started),
 the first contact after that, contact before it, drops. The strike from the hammer's motion: the face's normal speed
 just before contact (finite difference of the face position), the share of the approach's peak speed kept at contact
-(a strike keeps it, a placed hammer does not), the momentum. Gauge: impulse over 50 / 100 / 300 ms, split into the
-impact and the push that follows it; nail (hold 20 N): depth at 50 ms, 100 ms, 0.5 s. The fixture and face traces
+(a strike keeps it, a placed hammer does not), the momentum. Contact is seen from the hammer's collision mesh reaching
+the fixture's top, or the fixture moving. Gauge: impulse over 50 / 100 / 300 ms and the push 100-200 ms after contact;
+nail (hold 20 N): depth at 50 ms, 100 ms, 0.5 s. The fixture and face traces
 around the contact are stored too. Tables and scores: summarize_strike_eval.py.
 
     python finetune_velocity/force_eval/run_strike_eval.py --name released_mallet_hammer_gauge_v0.3 --policy released \
@@ -55,7 +56,7 @@ EVAL_TASK = {"SimToolReal": "SimToolRealStrikeEval", "SimToolRealTrajectoryTimed
 GAUGE_M = 0.5
 METRIC_KEYS = ("goals_reached", "min_kp_dist_lift", "max_obj_z", "min_dist_to_top", "time_to_contact", "contact_speed",
                "contact_speed_state", "approach_peak_speed", "speed_kept", "momentum", "face_offset_xy",
-               "contact_tilt_deg", "J50", "J100", "J300", "impact_impulse", "push_force", "peak_force",
+               "contact_tilt_deg", "J50", "J100", "J300", "push_force", "peak_force",
                "nail_depth_50", "nail_depth_100", "nail_depth", "drop_after_contact_s")
 
 
@@ -70,8 +71,7 @@ def main():
     ap.add_argument("--speed", type=float, default=0.3)
     ap.add_argument("--beyond", type=float, default=0.0, help="pose policies: last goal this far past the surface")
     ap.add_argument("--hold", type=float, default=20.0,
-                    help="nail hold force (N); above what the arms keep pressing with (v4 ~12 N), so that only the "
-                         "impact can drive the nail, as with a real nail (README section 29.4)")
+                    help="nail hold force (N) (README sections 29.4-29.5)")
     ap.add_argument("--K", type=float, default=900.0, help="gauge stiffness (N/m)")
     ap.add_argument("--rise", type=float, default=0.10, help="approach height above the lift and top poses (m)")
     ap.add_argument("--envs", type=int, default=32)
