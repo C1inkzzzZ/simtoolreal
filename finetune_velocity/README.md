@@ -34,9 +34,10 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
+| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed; impulse, contact speed, driven depth | Measurement validated (gauge impulse within 1–2%); strike geometry checked offline against the collision meshes; first runs exposed ten problems in the setup, all fixed (29.3); full run pending | 29–29.3 |
 
-Deferred: contact / force evaluation tasks in Isaac Gym (strike speed controllability, Leo's plate / nail / sweep
-definitions); a pose-only control run (only if v4 beats the released model on force tasks); higher top speeds.
+Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
+speeds.
 
 
 ### Handoff: current state and how to continue (read this first)
@@ -61,8 +62,9 @@ reward falls, so it is an early one. Use the `last_<name>_ep_<N>_...` files.
 **Where it stands** (sec. 28): v4.1 tracks smooth references well (level 0: track success 0.80, d 1.3 cm, static
 0.96) and improved a little at level 1 (lost 0.39 → 0.37, d 3.0 → 2.7 cm). The decelerating velocity error at
 level 1 (0.14 m/s, twice the steady error) has not improved in any version, and abrupt deceleration is the
-capability the project needs. The comparison baseline throughout is the released SimToolReal model; contact / force
-evaluation tasks are not built yet (sec. 19).
+capability the project needs. The comparison baseline throughout is the released SimToolReal model. Force-task
+evaluation (strike a force gauge / a nail, impulse and contact speed against the commanded speed) is built and
+validated piece by piece (sec. 29–29.3); its first full run is job 11 (sec. 29.3).
 
 **Open options** (none started; sec. 28):
 1. Weight the tracking reward by phase: decelerating steps are ~3% of moving steps, so they carry ~3% of the reward.
@@ -1835,7 +1837,7 @@ Conclusions:
    in every play log), so their tracking errors carry ~3% of the tracking reward. Mixing in hard blocks put abrupt
    ramps into training, but each block still spends most of its time cruising.
 
-## 29. Force-task evaluation in Isaac Gym (design, not implemented yet)
+## 29. Force-task evaluation in Isaac Gym (design; implementation and runs in 29.1–29.3)
 
 **Why.** The project asks whether velocity information makes the policy better at tasks that apply force. So far the
 versions were judged on tracking statistics (e.g. the decelerating error); this evaluation measures force tasks
@@ -1938,7 +1940,8 @@ above the DexToolBench nail's top and ~6 cm beside it: the demos do not hit the 
 straight down, accelerating at 3 m/s² to v\* while the tilt eases to 0; the last 6 cm before P at v\* without rotation;
 2 cm past P, then decelerate. For 0.3 m/s the top is 7.5 cm above P and contact is at 1.30 s. Pose goals for pose-only
 policies (`pose_goals`): the top pose, then poses ~3 cm apart (larger of face and origin travel; DexToolBench hammer
-goals are ~4 cm apart), ending at the contact pose or 2 cm past it. Tests: `finetune_velocity/tests/test_strike.py`.
+goals are ~4 cm apart), ending at the contact pose or 2 cm past it. Tests: `finetune_velocity/tests/test_strike.py`. (Superseded in 29.3: no tilt, the strike is a pure translation, and the pose goals are spaced by the
+largest motion of any hammer point.)
 
 **Replay** (job on MIG, no robot): each hammer in the strike orientation, 1 cm above P, moving down at v\* (free,
 gravity off):
@@ -1956,3 +1959,58 @@ detected); the gauge reads the real hammers' impulses within 2%. The claw hammer
 DexToolBench set (48 g): free-flying at these speeds it carries 0.01–0.02 N·s and does not move a nail even at 2 N.
 The mallet (333 g) carries ~3× more and drives the nail at 2 N (and slightly at 5 N). A held hammer is pushed by the
 arm as well, so the policies' strikes will carry more than these free-flight numbers.
+
+### 29.3 The evaluation run: ten problems found in the first runs, the fixes, and the full run
+
+`force_eval/run_strike_eval.py` (runner), `force_eval/strike_eval_lib.py` (goals, reference, metrics; numpy),
+`isaacgymenvs/tasks/simtoolreal/strike_eval_env.py` (the two evaluation task classes),
+`force_eval/summarize_strike_eval.py` (tables and scores), job `slurm/11_strike_eval_mig.sbatch`.
+
+**Episode.** As DexToolBench's evaluation (the environment is built by `eval_isaacgym.py`'s own `build_overrides`: same
+table, start pose, noise and perturbation settings, success rule 1.5 cm on fixed-size keypoints), plus a fixture under
+the contact point P and 32 envs. Goals: the lift pose (DexToolBench swing_down's first goal) → approach goals → the top
+pose, face down, straight above P (7–9 cm, depending on v\*) → the strike. Released model: pose goals along the strike,
+the last one at the contact pose, or 2 cm past it (`--beyond 0.02`). v4 / v4.1: the top pose is the set pose of a
+block whose time-indexed reference is the strike: accelerate at 3 m/s² to v\*, the last 6 cm at v\*, 2 cm past P,
+stop. 30 s per episode.
+
+**Problems found in the first runs (jobs up to 24412251), and the fixes:**
+
+| # | Problem | Evidence | Fix |
+|---|---|---|---|
+| 1 | The fixture's joint made the observation one entry longer (141 vs 140) | crash at the first step | `prev_action_targets` = the robot's 29 joints only (`env.py`; unchanged for training) |
+| 2 | The 16-cm plate reached the hammer lying on the table | contact before the strike in 100% of envs | 10-cm plate; the lift goal first |
+| 3 | The statistics cut every run at the first reached goal: the env zeroes `progress_buf` at each reached goal (per-goal timeout), and the runner took a drop of `progress_buf` for the end of the episode | "goals reached 0", "1.5 cm short of the lift goal" in every run, while the progress line showed the top pose reached; a 6-variant bisect job chased this | the episode ends at the first `reset_buf` |
+| 4 | Lift pose → top pose in one jump (17 cm): the released policy swung the head low and hit the plate's edge | contact before the strike in 50–75% of envs, first contact with the face 8 cm from P at plate height | approach goals: up 10 cm, across, down; no hammer point moves more than 3 cm between goals; ≥ 5 cm from the fixture along the whole path, also between goals (test with the collision meshes: 8.5 cm minimum) |
+| 5 | v4 / v4.1 would never have started the strike: `SimToolRealVelocity` turns its goal logic off when fixed goal states are given (`vel_enabled` False, meant for DexToolBench), so the top pose fell back to a plain goal | code review (not run yet) | turned back on in the evaluation class |
+| 6 | DexToolBench's fixed goals wrap around to goal 0 and the episode ends after the last goal, so the impulse windows after a contact at the last goal could include the reset | code review | the goal index stops at the last goal; reaching it does not end the episode |
+| 7 | The top pose tilted the head back 25° and unwound the tilt during the acceleration: at 0.2 m/s that took 0.07 s (~10 rad/s) and the head reached 0.41 m/s | offline check of the reference | the strike is a pure translation; the head never exceeds v\* (≤ 0.4 m/s, v4.1's training range) |
+| 8 | The nail's shaft (6.4 cm) reached the table top under P, which would have stopped the nail | geometry (P is 6.5 cm above the table) | the shaft is visual only; the hammer only touches the head |
+| 9 | The contact speed came from the root state's velocity, which may refer to the center of mass | — | finite difference of the face position over the step before contact (the state value is still logged) |
+| 10 | With DexToolBench's own goals in DexToolBench's environment, the runner reached 2–4 of 36 goals in 15 s, while `eval_isaacgym.py` reports 100% in 11.2 s | bisect job 24412250 (variants A–F all 2–6 of 36) | no configuration difference found by reading the code; the runner now builds the environment with `eval_isaacgym.py`'s `build_overrides` and starts the episode the same way (zero step, policy reset, zero step); the job's `CHECK=1` step runs both on mallet swing_down and compares them step by step (`trace_dtb.py`, `compare_traces.py`): they must agree before the strike numbers count |
+
+**Metrics per env** (`strike_eval_lib.env_metrics`): lifted, reached the top pose (the strike started), contact
+after the start, contact before it, dropped after the start; at the first contact: the face's normal speed v_c, the
+face's offset from P, the tilt; gauge impulse J50 / J100 / J300 (3 / 6 / 18 steps from contact), peak force (100 ms),
+sustained push (0.2–0.5 s); nail depth at 50 ms, 100 ms and 0.5 s.
+
+**Scores** (`summarize_strike_eval.py`): per policy, whether v_c follows v\* (slope of v_c on v\*: 1 = follows,
+0 = ignores) and the median |v_c − v\*| / v\*; one impulse–speed curve per hammer and fixture, J100 = a·v_c + b, fitted
+to all strikes of all policies pooled; target J\*(v\*) = a·v\* + b; a strike succeeds within 15% of J\* (for the nail:
+the depth at 100 ms against the depth–speed curve, and the face within 1.2 cm of the nail). Success rates are over all
+envs (no strike = failure) and over strikes. The nail is scored at 100 ms because a push above the 2 N hold keeps
+driving it afterwards.
+
+**Offline checks** (`python finetune_velocity/tests/test_strike.py`, 7 tests): strike geometry and speeds, approach
+clearance with the collision meshes, the face is the first and lowest point at contact over the plate, goal lists and
+the timed reference, the metrics on a made-up episode (contact step, finite-difference speed, impulse, early contact,
+reset before contact, timed start).
+
+**Run** (three MIG jobs; the released model with the check and the 2-cm variant):
+```bash
+sbatch --export=ALL,POLICY=released,CONFIG=pretrained_policy/config.yaml,CKPT=pretrained_policy/model.pth,BEYOND=0.02,CHECK=1 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
+python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval   # after all three: tables and scores
+```
+

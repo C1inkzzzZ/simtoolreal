@@ -543,6 +543,67 @@ def _parse_overrides(items) -> dict:
     return out
 
 
+def build_overrides(object_name: str, goals, start_pose, table_urdf: str, extra_overrides=()) -> dict:
+    """The evaluation's config overrides (also used by finetune_velocity/force_eval/run_strike_eval.py, so that both
+    build the environment the same way)."""
+    return {
+        # Turn off randomization noise
+        "task.env.resetPositionNoiseX": 0.0,
+        "task.env.resetPositionNoiseY": 0.0,
+        "task.env.resetPositionNoiseZ": 0.0,
+        "task.env.randomizeObjectRotation": False,
+        "task.env.resetDofPosRandomIntervalFingers": 0.0,
+        "task.env.resetDofPosRandomIntervalArm": 0.0,
+        "task.env.resetDofVelRandomInterval": 0.0,
+        "task.env.tableResetZRange": 0.0,
+        # Object
+        "task.env.objectName": object_name,
+        # Set up environment parameters
+        "task.env.numEnvs": 1,
+        "task.env.envSpacing": 0.4,
+        "task.env.capture_video": False,
+        # Cluster compute nodes have no graphics device: camera sensors make sim creation fail
+        "task.env.enableCameraSensors": False,
+        # Goal settings
+        "task.env.useFixedGoalStates": True,
+        "task.env.fixedGoalStates": goals,
+        # Delays and noise
+        "task.env.useActionDelay": False,
+        "task.env.useObsDelay": False,
+        "task.env.useObjectStateDelayNoise": False,
+        "task.env.objectScaleNoiseMultiplierRange": [1.0, 1.0],
+        # Reset
+        "task.env.resetWhenDropped": False,
+        # Moving average
+        "task.env.armMovingAverage": 0.1,
+        # Success criteria
+        "task.env.evalSuccessTolerance": 0.01,
+        "task.env.successSteps": 1,
+        "task.env.fixedSizeKeypointReward": True,
+        # Table
+        "task.env.asset.table": table_urdf,
+        "task.env.tableResetZ": TABLE_Z,
+        # Initialization
+        "task.env.useFixedInitObjectPose": True,
+        "task.env.objectStartPose": start_pose,
+        "task.env.startArmHigher": True,
+        # Forces/torques (all zero for eval)
+        "task.env.forceScale": 0.0,
+        "task.env.torqueScale": 0.0,
+        "task.env.linVelImpulseScale": 0.0,
+        "task.env.angVelImpulseScale": 0.0,
+        "task.env.forceOnlyWhenLifted": True,
+        "task.env.torqueOnlyWhenLifted": True,
+        "task.env.linVelImpulseOnlyWhenLifted": True,
+        "task.env.angVelImpulseOnlyWhenLifted": True,
+        "task.env.forceProbRange": [0.0001, 0.0001],
+        "task.env.torqueProbRange": [0.0001, 0.0001],
+        "task.env.linVelImpulseProbRange": [0.0001, 0.0001],
+        "task.env.angVelImpulseProbRange": [0.0001, 0.0001],
+        **_parse_overrides(extra_overrides),
+    }
+
+
 def main():
     args: EvalArgs = tyro.cli(EvalArgs)
 
@@ -574,62 +635,13 @@ def main():
         config_path=str(args.config_path),
         headless=True,  # Set to False to see the isaacgym viewer
         device="cuda" if torch.cuda.is_available() else "cpu",
-        overrides={
-            # Turn off randomization noise
-            "task.env.resetPositionNoiseX": 0.0,
-            "task.env.resetPositionNoiseY": 0.0,
-            "task.env.resetPositionNoiseZ": 0.0,
-            "task.env.randomizeObjectRotation": False,
-            "task.env.resetDofPosRandomIntervalFingers": 0.0,
-            "task.env.resetDofPosRandomIntervalArm": 0.0,
-            "task.env.resetDofVelRandomInterval": 0.0,
-            "task.env.tableResetZRange": 0.0,
-            # Object
-            "task.env.objectName": args.object_name,
-            # Set up environment parameters
-            "task.env.numEnvs": 1,
-            "task.env.envSpacing": 0.4,
-            "task.env.capture_video": False,
-            # Cluster compute nodes have no graphics device: camera sensors make sim creation fail
-            "task.env.enableCameraSensors": False,
-            # Goal settings
-            "task.env.useFixedGoalStates": True,
-            "task.env.fixedGoalStates": traj_data["goals"],
-            # Delays and noise
-            "task.env.useActionDelay": False,
-            "task.env.useObsDelay": False,
-            "task.env.useObjectStateDelayNoise": False,
-            "task.env.objectScaleNoiseMultiplierRange": [1.0, 1.0],
-            # Reset
-            "task.env.resetWhenDropped": False,
-            # Moving average
-            "task.env.armMovingAverage": 0.1,
-            # Success criteria
-            "task.env.evalSuccessTolerance": 0.01,
-            "task.env.successSteps": 1,
-            "task.env.fixedSizeKeypointReward": True,
-            # Table
-            "task.env.asset.table": str(selected_table_urdf),
-            "task.env.tableResetZ": TABLE_Z,
-            # Initialization
-            "task.env.useFixedInitObjectPose": True,
-            "task.env.objectStartPose": traj_data["start_pose"],
-            "task.env.startArmHigher": True,
-            # Forces/torques (all zero for eval)
-            "task.env.forceScale": 0.0,
-            "task.env.torqueScale": 0.0,
-            "task.env.linVelImpulseScale": 0.0,
-            "task.env.angVelImpulseScale": 0.0,
-            "task.env.forceOnlyWhenLifted": True,
-            "task.env.torqueOnlyWhenLifted": True,
-            "task.env.linVelImpulseOnlyWhenLifted": True,
-            "task.env.angVelImpulseOnlyWhenLifted": True,
-            "task.env.forceProbRange": [0.0001, 0.0001],
-            "task.env.torqueProbRange": [0.0001, 0.0001],
-            "task.env.linVelImpulseProbRange": [0.0001, 0.0001],
-            "task.env.angVelImpulseProbRange": [0.0001, 0.0001],
-            **_parse_overrides(args.extra_overrides),
-        },
+        overrides=build_overrides(
+            object_name=args.object_name,
+            goals=traj_data["goals"],
+            start_pose=traj_data["start_pose"],
+            table_urdf=str(selected_table_urdf),
+            extra_overrides=args.extra_overrides,
+        ),
     )
 
     runner = EvalRunner(

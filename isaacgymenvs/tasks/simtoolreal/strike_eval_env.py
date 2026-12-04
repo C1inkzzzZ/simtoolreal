@@ -12,14 +12,14 @@ cfg["env"]["strikeEval"] (set by finetune_velocity/force_eval/run_strike_eval.py
   head_offset: [x, 0, 0], the hammer's head point in the object frame (timed task)
   ref: the strike reference for the timed task (start pose and per-step waypoints, see run_strike_eval.py)
 
-Both start with a lift goal (DexToolBench swing_down's first goal), so that the hammer is brought to the strike from
-above, clear of the fixture.
-SimToolRealStrikeEval: the released model (pose goals only). The goals are the env's fixed goal states (the DexToolBench
-mechanism, set by the runner): the lift pose, the strike's top pose, then poses along the swing.
-SimToolRealTrajectoryTimedStrikeEval: v4 / v4.1. Fixed goal states: the lift pose (a static goal), then the strike's
-top pose as the set pose of a block whose time-indexed reference is the strike (instead of a sampled trajectory); when
-the tool is held there, the clock starts; at the end of the schedule the goal stays at the end stop for the rest of
-the episode.
+Goals are the env's fixed goal states (the DexToolBench mechanism, set by the runner): the lift pose (DexToolBench
+swing_down's first goal), approach poses that keep the hammer >= 5 cm above the fixture (strike.approach_goals), the
+strike's top pose, and for the released model poses along the swing. Unlike DexToolBench, the goal index stops at the
+last goal (no wrap-around to the first goal) and reaching the last goal does not end the episode.
+SimToolRealStrikeEval: the released model (pose goals only).
+SimToolRealTrajectoryTimedStrikeEval: v4 / v4.1. All fixed goals up to the top pose are plain static goals; the top
+pose is the set pose of a block whose time-indexed reference is the strike (instead of a sampled trajectory); when the
+tool is held there, the clock starts; at the end of the schedule the goal stays at the end stop.
 """
 import os
 
@@ -38,10 +38,27 @@ NAIL_DAMPING = 1.0e4
 
 
 class StrikeFixtureMixin:
-    """The fixture actor and its joint (both evaluation envs)."""
+    """The fixture actor and its joint, and the goal sequence that stops at its last goal (both evaluation envs)."""
+
+    def __init__(self, cfg, rl_device, sim_device, graphics_device_id, headless, virtual_screen_capture, force_render):
+        super().__init__(cfg, rl_device, sim_device, graphics_device_id, headless, virtual_screen_capture, force_render)
+        assert self.cfg["env"]["useFixedGoalStates"], "the strike evaluation gives its goals as fixed goal states"
+        # never end the episode on a count of reached goals (the base env does at len(fixed goals))
+        self.max_consecutive_successes = 10 ** 9
 
     def _strike_cfg(self) -> dict:
         return dict(self.cfg["env"]["strikeEval"])
+
+    def _reset_target(self, env_ids: Tensor, reset_buf_idxs=None, tensor_reset=True, is_first_goal=True) -> None:
+        """SimToolReal._reset_target for fixed goal states, with the goal index clamped at the last goal instead of
+        wrapping around (DexToolBench ends the episode there; here the strike's last pose stays the goal)."""
+        if len(env_ids) > 0 and reset_buf_idxs is None and tensor_reset:
+            idx = self.successes[env_ids].long().clamp(max=len(self.trajectory_states) - 1)
+            self.goal_states[env_ids, 0:7] = self.trajectory_states[idx, 0:7].to(self.goal_states.dtype)
+            gi = self.goal_object_indices[env_ids]
+            self.root_state_tensor[gi, 0:7] = self.goal_states[env_ids, 0:7]
+            self.root_state_tensor[gi, 7:13] = 0.0
+        self.deferred_set_actor_root_state_tensor_indexed([self.goal_object_indices[env_ids]])
 
     def _load_additional_assets(self, object_asset_root, arm_pose):
         rb, shapes = super()._load_additional_assets(object_asset_root, arm_pose)
@@ -90,6 +107,10 @@ class SimToolRealTrajectoryTimedStrikeEval(StrikeFixtureMixin, SimToolRealTrajec
 
     def __init__(self, cfg, rl_device, sim_device, graphics_device_id, headless, virtual_screen_capture, force_render):
         super().__init__(cfg, rl_device, sim_device, graphics_device_id, headless, virtual_screen_capture, force_render)
+        # SimToolRealVelocity turns its goal logic off when fixed goal states are given (vel_enabled False: DexToolBench
+        # evaluation, all goals static). Here the block logic is needed for the strike, so it is turned back on; which
+        # goals are static and which one starts the strike is decided by reset_target_pose below.
+        self.vel_enabled = True
         sc = self._strike_cfg()
         dev = self.device
         self.head_offset[:] = torch.tensor(sc["head_offset"], dtype=torch.float, device=dev)
@@ -100,9 +121,12 @@ class SimToolRealTrajectoryTimedStrikeEval(StrikeFixtureMixin, SimToolRealTrajec
         K = self.traj_pos.shape[1]
         assert n <= K, f"strike reference has {n} waypoints, more than k_max {K}"
         self._sr_n = n
-        # never end the episode on a count of reached goals (the base env does at max_consecutive_successes)
-        self.max_consecutive_successes = 10 ** 9
-        print(f"[strike eval] timed reference: {n} waypoints over {r['wp_time'][-1]:.2f} s, head offset {sc['head_offset']}")
+        # the last fixed goal is the strike's top pose (the block's set pose); the ones before it are static goals
+        self._top_index = len(self.trajectory_states) - 1
+        top = self.trajectory_states[self._top_index].to(dev).float()
+        assert torch.allclose(top[:3], self._sr["start_pos"], atol=1e-4), "last fixed goal must be the top pose"
+        print(f"[strike eval] timed reference: {n} waypoints over {r['wp_time'][-1]:.2f} s, head offset "
+              f"{sc['head_offset']}, {self._top_index} static goals before the top pose")
 
     def _sample_blocks(self, sel: Tensor, chained: bool) -> Tensor:
         """The strike instead of a sampled block (sel are at their set pose = the strike's top pose)."""
@@ -132,7 +156,7 @@ class SimToolRealTrajectoryTimedStrikeEval(StrikeFixtureMixin, SimToolRealTrajec
         return sel
 
     def reset_target_pose(self, env_ids: Tensor, reset_buf_idxs=None, tensor_reset=True, is_first_goal=True) -> None:
-        if not self._traj_ready() or not tensor_reset or reset_buf_idxs is not None or len(env_ids) == 0:
+        if not hasattr(self, "_sr") or not tensor_reset or reset_buf_idxs is not None or len(env_ids) == 0:
             return super().reset_target_pose(env_ids, reset_buf_idxs, tensor_reset=tensor_reset,
                                              is_first_goal=is_first_goal)
         ids = env_ids.long()
@@ -141,19 +165,20 @@ class SimToolRealTrajectoryTimedStrikeEval(StrikeFixtureMixin, SimToolRealTrajec
             self._set_static(ids)
             self.phase[ids] = PLAIN
             return
-        lifted = ids[self.phase[ids] == PLAIN]
-        if len(lifted) > 0:  # the set pose of the strike block: the top pose (fixed goal 1)
-            SimToolReal.reset_target_pose(self, lifted, None, tensor_reset=True, is_first_goal=False)
-            self._set_static(lifted)
-            self._sample_blocks(lifted, chained=False)
-            self.phase[lifted] = SET
-            self._write_goal_actor(lifted)
-        ids = ids[~torch.isin(ids, lifted)]  # those just got their set pose
-        ph = self.phase[ids]
-        end_done = ids[ph == END]
+        ph = self.phase[ids].clone()
+        plain = ids[ph == PLAIN]
+        if len(plain) > 0:  # the next fixed goal (index = success count); the last one is the strike's set pose
+            SimToolReal.reset_target_pose(self, plain, None, tensor_reset=True, is_first_goal=False)
+            self._set_static(plain)
+            at_top = plain[self.successes[plain].long() >= self._top_index]
+            if len(at_top) > 0:
+                self._sample_blocks(at_top, chained=False)
+                self.phase[at_top] = SET
+                self._write_goal_actor(at_top)
         rest = ids[(ph == SET) | (ph == MOVE)]
         if len(rest) > 0:  # SET reached: start the clock; MOVE done (end of schedule or lost): the end stop
             super().reset_target_pose(rest, None, tensor_reset=True, is_first_goal=False)
+        end_done = ids[ph == END]
         if len(end_done) > 0:  # stay at the end stop (no further blocks in the evaluation)
             self._set_goal(end_done, self.goal_states[end_done, 0:3].clone(), self.goal_states[end_done, 3:7].clone(),
                            torch.zeros(len(end_done), 3, device=self.device), END)

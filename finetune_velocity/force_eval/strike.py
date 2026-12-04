@@ -1,12 +1,16 @@
 """Strike reference traces for the force-task evaluation (README section 29). numpy only.
 
 A strike, in world coordinates (z up), for a hammer from DexToolBench:
-  hold   the hammer at the top pose (head raised and tilted back) for `hold_s`
-  swing  the face moves straight down along the surface normal; the hammer tilts from `tilt_deg` back to 0 while it
-         accelerates at `a_max` to the impact speed v*; the last `run_in` m before contact are at v* with no tilt
+  hold   the hammer at the top pose (face down, straight above the contact point P) for `hold_s`
+  swing  the face moves straight down along the surface normal, accelerating at `a_max` to the impact speed v*; the
+         last `run_in` m before contact are at v*
   hit    the face reaches the contact point P at v* and the reference keeps going `follow` m past it (the strike is meant
          to go through, as in Leo's tasks), then decelerates at `a_max` to rest
   rest   the reference stays at the final pose for `rest_s`
+The orientation stays the strike orientation throughout: a pure translation, so the head and the face move together
+and the head never exceeds v*. (A first version tilted the head back 25 deg at the top and unwound the tilt during the
+acceleration; at low v* that took only 0.07 s, an angular rate near 10 rad/s, and the head reached 0.41 m/s for a
+0.2 m/s strike, outside what v4.1 was trained on. README section 29.3.)
 
 The struck surface is horizontal (normal +z). At contact the hammer has the strike orientation: face normal pointing
 down, handle direction taken from the bottoms of the human DexToolBench swing_down demos (where the policies already
@@ -17,6 +21,7 @@ Per control step the trace gives the object pose (what pose-goal policies follow
 point, and the phase.
 """
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
@@ -130,8 +135,7 @@ def speed_profile(v_star: float, a_max: float, run_in: float, follow: float):
 
 
 def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: float = 3.0, run_in: float = 0.06,
-                follow: float = 0.02, tilt_deg: float = 25.0, hold_s: float = 1.0, rest_s: float = 0.5,
-                dt: float = DT) -> dict:
+                follow: float = 0.02, hold_s: float = 1.0, rest_s: float = 0.5, dt: float = DT) -> dict:
     """The strike trace, sampled every control step. Arrays over steps:
     obj_pos (T,3), obj_quat (T,4 xyzw), head (T,3), head_vel (T,3), face (T,3), phase (T,) str; plus scalars."""
     hm = HAMMERS[hammer_name]
@@ -140,10 +144,7 @@ def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: floa
     R0 = strike_rotation(hm)
     face_l = np.asarray(hm.face, float)
     head_l = np.array([hm.head_x, 0.0, 0.0])
-    # tilt: the head raised back about the horizontal axis normal to the handle, pivoting about the face point
-    tilt_axis = np.cross(N, R0[:, 0])
     times, s_fn, v_fn = speed_profile(v_star, a_max, run_in, follow)
-    t_tilt_end = max(times["t_contact"] - run_in / v_star, 1e-6)  # tilt is gone when the run-in starts
 
     t_swing = np.arange(0.0, times["t_end"] + 1e-9, dt)
     n_hold, n_rest = int(round(hold_s / dt)), int(round(rest_s / dt))
@@ -152,12 +153,8 @@ def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: floa
     s = s_fn(t_all)
     top = P + N * times["s_contact"]  # face point at the start
     face = top - N[None, :] * s[:, None]
-    # tilt angle: tilt_deg at the top, easing (cosine) to 0 at the run-in start
-    u = np.clip(t_all / t_tilt_end, 0.0, 1.0)
-    tilt = np.radians(tilt_deg) * 0.5 * (1 + np.cos(np.pi * u))
-    Rs = np.stack([axis_angle(tilt_axis, a) @ R0 for a in tilt])
-    obj_pos = face - np.einsum("tij,j->ti", Rs, face_l)
-    head = obj_pos + np.einsum("tij,j->ti", Rs, head_l)
+    obj_pos = face - R0 @ face_l
+    head = obj_pos + R0 @ head_l
     # head velocity by central differences of the sampled head (exact for the straight part)
     head_vel = np.gradient(head, dt, axis=0)
     head_vel[phase == "hold"] = 0.0
@@ -165,29 +162,102 @@ def make_strike(hammer_name: str, contact=None, v_star: float = 0.3, a_max: floa
     sw = phase == "swing"
     hit_idx = int(n_hold + round(times["t_contact"] / dt))
     phase[n_hold:n_hold + len(t_swing)][t_swing >= times["t_contact"]] = "through"
+    q0 = quat_from_matrix(R0)
     return {
         "hammer": hammer_name, "contact": P, "normal": N, "v_star": v_star, "a_max": a_max, "dt": dt,
-        "obj_pos": obj_pos, "obj_quat": np.stack([quat_from_matrix(R) for R in Rs]), "head": head,
+        "obj_pos": obj_pos, "obj_quat": np.repeat(q0[None], len(t_all), axis=0), "head": head,
         "head_vel": head_vel, "face": face, "face_speed": np.where(sw | (phase == "through"), v_fn(t_all), 0.0),
         "phase": phase, "hit_idx": hit_idx, "hit_time": n_hold * dt + times["t_contact"],
         "swing": times,  # phase boundaries in seconds from the start of the swing
     }
 
 
+def collision_points(hammer: Hammer) -> np.ndarray:
+    """Vertices (object frame) of the hammer's collision meshes, as the evaluation loads them (decomposed URDF)."""
+    urdf = REPO / "assets" / hammer.urdf
+    files = [f for f in re.findall(r'mesh filename="([^"]+)"', urdf.read_text()) if "collision" in f]
+    pts = [[float(x) for x in line.split()[1:4]] for f in files for line in open(urdf.parent / f) if line.startswith("v ")]
+    return np.asarray(pts)
+
+
+def to_world(points: np.ndarray, pose) -> np.ndarray:
+    pose = np.asarray(pose, float)
+    return pose[:3] + points @ matrix_from_quat(pose[3:7]).T
+
+
+def box_gap(points_world: np.ndarray, box_min, box_max) -> float:
+    """Smallest distance from the points to an axis-aligned box (0 if any point is inside)."""
+    d = np.maximum(np.maximum(np.asarray(box_min) - points_world, points_world - np.asarray(box_max)), 0.0)
+    return float(np.linalg.norm(d, axis=1).min())
+
+
+def fixture_box(fixture: str, contact) -> tuple:
+    """Axis-aligned box of the fixture's struck part at rest (force_eval/assets): its top face is at the contact point."""
+    P = np.asarray(contact, float)
+    half, depth = {"gauge": (0.05, 0.012), "nail": (0.008, 0.004)}[fixture]
+    return P - [half, half, depth], P + [half, half, 0.0]
+
+
+def quat_slerp(q0, q1, t: float) -> np.ndarray:
+    q0 = np.asarray(q0, float) / np.linalg.norm(q0)
+    q1 = np.asarray(q1, float) / np.linalg.norm(q1)
+    c = float(np.dot(q0, q1))
+    if c < 0:
+        q1, c = -q1, -c
+    if c > 0.9995:
+        q = q0 + t * (q1 - q0)
+        return q / np.linalg.norm(q)
+    th = np.arccos(c)
+    return (np.sin((1 - t) * th) * q0 + np.sin(t * th) * q1) / np.sin(th)
+
+
+def interp_pose(a, b, t: float) -> np.ndarray:
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return np.concatenate([a[:3] + t * (b[:3] - a[:3]), quat_slerp(a[3:7], b[3:7], t)])
+
+
+def approach_goals(hammer_name: str, lift_pose, top_pose, rise: float = 0.10, spacing: float = 0.03) -> np.ndarray:
+    """Pose goals from the lift pose to the strike's top pose that keep the hammer well above the fixture: straight up
+    by `rise`, across to `rise` above the top pose while turning to its orientation, then straight down to it. Goals
+    are placed so that no point of the hammer moves more than `spacing` between consecutive goals (DexToolBench hammer
+    goals are ~4 cm apart). Returns the goals after the lift pose up to and including the top pose.
+
+    Why: going from the lift pose straight to the top pose (two goals 17 cm apart) let the released policy swing the
+    head low, and it hit the gauge plate's edge before the strike in 50-75% of the envs (README section 29.3)."""
+    pts = collision_points(HAMMERS[hammer_name])
+    lift, top = np.asarray(lift_pose, float), np.asarray(top_pose, float)
+    up = lift + np.r_[0, 0, rise, 0, 0, 0, 0]
+    above = top + np.r_[0, 0, rise, 0, 0, 0, 0]
+    out = []
+    for a, b in ((lift, up), (up, above), (above, top)):
+        n = max(1, int(np.ceil(np.linalg.norm(to_world(pts, b) - to_world(pts, a), axis=1).max() / spacing)))
+        while True:  # slerp is not linear in the points' motion: refine until every step is within spacing
+            leg = [interp_pose(a, b, k / n) for k in range(n + 1)]
+            if max(np.linalg.norm(to_world(pts, q) - to_world(pts, p), axis=1).max()
+                   for p, q in zip(leg[:-1], leg[1:])) <= spacing:
+                break
+            n += 1
+        out += leg[1:]
+    return np.stack(out)
+
+
 def pose_goals(trace: dict, spacing: float = 0.03, beyond: float = 0.0) -> np.ndarray:
-    """Pose goals (x, y, z, qx, qy, qz, qw) for pose-only policies: the top pose, then poses along the swing every
-    `spacing` m of travel of the face or the object origin, whichever is larger (consecutive DexToolBench hammer goals are ~4 cm apart: 0.13 m/s mean head speed, 1/3 s
-    apart), ending at the contact pose or `beyond` m past it along -normal (the strike "goes through")."""
+    """Pose goals (x, y, z, qx, qy, qz, qw) for pose-only policies: the top pose, then poses along the swing such that
+    no point of the hammer moves more than `spacing` between consecutive goals (DexToolBench hammer goals are ~4 cm
+    apart), ending at the contact pose or `beyond` m past it along -normal (the strike "goes through"). The swing is
+    resampled between control steps first (the face moves up to v* dt = 0.7 cm per step)."""
+    pts = collision_points(HAMMERS[trace["hammer"]])
     hit = trace["hit_idx"]
     first = int(np.argmax(trace["phase"] != "hold"))
-    # travel of whichever moves more, the face or the object origin (the tilt swings the handle end)
-    step = np.maximum(np.linalg.norm(np.diff(trace["face"][first:hit + 1], axis=0), axis=1),
-                      np.linalg.norm(np.diff(trace["obj_pos"][first:hit + 1], axis=0), axis=1))
-    d = np.concatenate([[0.0], np.cumsum(step)])
-    idx = [first]
-    for i in range(1, len(d) - 1):
-        if d[i] - d[idx[-1] - first] >= spacing and d[-1] - d[i] >= 0.5 * spacing:
-            idx.append(first + i)
-    goals = [np.concatenate([trace["obj_pos"][i], trace["obj_quat"][i]]) for i in idx]
-    last = np.concatenate([trace["obj_pos"][hit] - trace["normal"] * beyond, trace["obj_quat"][hit]])
-    return np.stack(goals + [last])
+    poses = [np.r_[trace["obj_pos"][i], trace["obj_quat"][i]] for i in range(first, hit + 1)]
+    dense = [poses[0]] + [interp_pose(a, b, k / 10) for a, b in zip(poses[:-1], poses[1:]) for k in range(1, 11)]
+    W = [to_world(pts, q) for q in dense]
+    goals, last = [dense[0]], W[0]
+    for i in range(1, len(dense)):
+        if np.linalg.norm(W[i] - last, axis=1).max() > spacing:
+            goals.append(dense[i - 1])
+            last = W[i - 1]
+    end = np.r_[trace["obj_pos"][hit] - trace["normal"] * beyond, trace["obj_quat"][hit]]
+    if np.linalg.norm(to_world(pts, end) - last, axis=1).max() < 0.5 * spacing and len(goals) > 1:
+        goals.pop()  # avoid a very short last step
+    return np.stack(goals + [end])
