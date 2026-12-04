@@ -84,6 +84,10 @@ def main():
     ap.add_argument("--extra", nargs="*", default=[], help="more key=value config overrides")
     ap.add_argument("--fixture-away", action="store_true",
                     help="diagnostic: put the fixture 1 m below the floor, out of reach (no contact can happen)")
+    ap.add_argument("--goals", default="strike", choices=["strike", "dtb"],
+                    help="diagnostic: 'dtb' gives DexToolBench swing_down's own goals instead of the strike")
+    ap.add_argument("--plain-env", action="store_true",
+                    help="diagnostic: the policy's own task class, without the evaluation env (no fixture)")
     args = ap.parse_args()
     device = "cuda"
 
@@ -106,14 +110,17 @@ def main():
                   "head_offset": [hm.head_x, 0.0, 0.0]}
     demo = json.loads((st.REPO / "dextoolbench/trajectories/hammer" / args.hammer / "swing_down.json").read_text())
     lift = np.array(demo["goals"][0], float)  # DexToolBench's first goal of this hammer: lifted off the table
-    if kind == "pose":
+    if args.goals == "dtb":
+        goals = np.array(demo["goals"], float)
+    elif kind == "pose":
         goals = np.concatenate([lift[None], st.pose_goals(tr, beyond=args.beyond)])
     else:
         strike_cfg["ref"] = timed_reference(tr)
         goals = np.concatenate([lift[None], st.pose_goals(tr)[:1]])  # the lift pose, then the block's set pose
     cfg.task.env.strikeEval = strike_cfg
-    cfg.task_name = EVAL_TASK[base_task]
-    cfg.task.name = EVAL_TASK[base_task]
+    if not args.plain_env:
+        cfg.task_name = EVAL_TASK[base_task]
+        cfg.task.name = EVAL_TASK[base_task]
 
     overrides = {
         "task.env.resetPositionNoiseX": 0.0, "task.env.resetPositionNoiseY": 0.0, "task.env.resetPositionNoiseZ": 0.0,
@@ -123,7 +130,7 @@ def main():
         "task.env.envSpacing": 1.2, "task.env.capture_video": False, "task.env.enableCameraSensors": False,
         "task.env.useFixedGoalStates": True, "task.env.fixedGoalStates": goals.tolist(),
         "task.env.useActionDelay": False, "task.env.useObsDelay": False, "task.env.useObjectStateDelayNoise": False,
-        "task.env.jointVelocityObsNoiseStd": 0.0, "task.env.objectScaleNoiseMultiplierRange": [1.0, 1.0],
+        "task.env.objectScaleNoiseMultiplierRange": [1.0, 1.0],
         "task.env.resetWhenDropped": False, "task.env.armMovingAverage": 0.1, "task.env.evalSuccessTolerance": 0.01,
         "task.env.successSteps": 1, "task.env.fixedSizeKeypointReward": True,
         "task.env.asset.table": "urdf/table_narrow.urdf", "task.env.tableResetZ": TABLE_Z,
@@ -146,11 +153,12 @@ def main():
     obs = env.step(torch.zeros((n, 29), device=device))[0]["obs"]
     rec = {k: [] for k in ("x", "obj", "started", "lifted", "progress", "palm", "kpd", "goal_i")}
     print(f"[strike eval] success tolerance {env.success_tolerance} (x keypoint scale {env.keypoint_scale}), "
-          f"goals {len(goals)}", flush=True)
+          f"goals {len(goals)} ({args.goals}), env class {type(env).__name__}, envs {n}, "
+          f"episode length {env.max_episode_length}", flush=True)
     t0 = time.time()
     for t in range(T):
         obs = env.step(policy.get_normalized_action(obs, deterministic_actions=True))[0]["obs"]
-        rec["x"].append(env.fixture_state()[:, 0].clone())
+        rec["x"].append(torch.zeros(n, device=device) if args.plain_env else env.fixture_state()[:, 0].clone())
         rec["obj"].append(env.object_state[:, :13].clone())
         if kind == "timed":
             rec["started"].append((env.phase == 2) | (env.phase == 3))  # MOVE or END: the strike has started
@@ -239,16 +247,20 @@ def main():
     for key in ("contact_speed", "face_offset_xy", "time_to_contact", "J50", "J100", "J300", "peak_force",
                 "push_force", "nail_depth", "contact_tilt_deg"):
         summary[key] = mean(key)
+    for key in ("max_obj_z", "min_dist_to_top", "min_kp_dist_lift", "final_kp_dist", "goals_reached"):
+        summary[key] = mean(key)
+    summary.update(goals=args.goals, env_class=type(env).__name__, num_goals=len(goals),
+                   episode_length=int(env.max_episode_length))
     if kind == "timed":
         summary["reference_contact_time"] = strike_cfg["ref"]["contact_time"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.name}.json").write_text(json.dumps({"summary": summary, "envs": results}, indent=1))
     print(f"\n== {args.name}: {kind} policy, {args.hammer}, {args.fixture}, v* {args.speed} m/s, {n} envs")
+    print(f"  goals reached {summary['goals_reached'][0]:.1f} of {len(goals)} ({args.goals} goals, "
+          f"{type(env).__name__})")
     print(f"  lifted {summary['lifted']:.2f}, started the strike {summary['started']:.2f}, contact {summary['contact']:.2f}, "
           f"dropped {summary['dropped']:.2f}, contact before the strike {summary['early_contact']:.2f}")
-    for key in ("max_obj_z", "min_dist_to_top", "min_kp_dist_lift", "final_kp_dist", "goals_reached"):
-        summary[key] = mean(key)
     ft = [r["first_touch"] for r in results if "first_touch" in r]
     if ft:
         med = {k: np.round(np.median([f[k] for f in ft], axis=0), 3).tolist() for k in ("step", "obj", "face", "palm")}
