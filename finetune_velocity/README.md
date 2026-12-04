@@ -34,7 +34,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 + bounds | Training with the official bounds loss let the arm action means drift to ~±4 and made the policy worse within 250 epochs; `bounds_loss_coef=0.01` | No longer degrades; arm no longer bang-bang (saturation 0.71 → 0.28); 1-h pilots too small to show learning. **Running now:** A100 main run + 8-h MIG pilot as an early warning | 25 |
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
-| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed | Setup fixed (29.3), parity with DexToolBench's own evaluation confirmed. First full run: v4 / v4.1 strike at the commanded speed (slope of contact speed on command 0.94 / 0.91 with the claw), the released model does not (≈ 0; it places the hammer); the impulse then mostly measured pressing after contact, so the measures were redesigned around the strike itself (29.4) | 29–29.5 |
+| force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2144,4 +2144,56 @@ sbatch --export=ALL,POLICY=v4,RUN=48_timed_a100_bounds,EPOCH=3500 finetune_veloc
 sbatch --export=ALL,POLICY=v41,RUN=52_v41_a100,EPOCH=2250 finetune_velocity/slurm/11_strike_eval_mig.sbatch
 python finetune_velocity/force_eval/summarize_strike_eval.py evals/strike_eval3
 ```
+
+### 29.6 Third run: results
+
+Jobs 24415029-31, `evals/strike_eval3` (contact seen from the hammer's geometry, 29.5); 32 envs per run, 33 runs.
+Every env of every run lifted the hammer, reached the top pose and struck; none touched the fixture before the strike.
+
+**Contact speed v_c** (median, m/s) at v\* = 0.2 / 0.3 / 0.4, force gauge:
+
+| policy | claw | mallet |
+|---|---|---|
+| released | 0.046 / 0.043 / 0.029 | 0.140 / 0.089 / 0.128 |
+| released, last goal 2 cm past the surface | – | 0.110 / 0.161 / 0.191 |
+| v4 | 0.194 / 0.303 / 0.340 | 0.217 / 0.282 / 0.292 |
+| v4.1 | 0.152 / 0.246 / 0.311 | 0.227 / 0.321 / 0.436 |
+
+(the nail runs give the same speeds within 0.01 m/s.)
+
+**Per policy** (all three speeds pooled):
+
+| policy | hammer | slope of v_c on v\* | median \|v_c − v\*\| / v\* | median kept | momentum at contact (N·s) | speed-accurate strikes | push after contact (N) | face offset from the nail (cm) |
+|---|---|---|---|---|---|---|---|---|
+| released | claw | −0.09 | 0.87 | 0.28 | 0.001-0.002 | 0.00 | 0.2 | – |
+| released | mallet | −0.12 | 0.65 | 0.64 | 0.03-0.05 | 0.04 | 3.0 | 0.7 |
+| released, +2 cm | mallet | 0.46 | 0.47 | 0.84 | 0.04-0.06 | 0.02 | 5.9 | 0.4-0.6 |
+| v4 | claw | 0.74 | **0.06** | 0.91 | 0.009-0.016 | **0.81** | 7.4 | – |
+| v4 | mallet | 0.36 | 0.13 | 0.75 | 0.07-0.10 | 0.56 | 7.9 | 1.7-1.9 |
+| v4.1 | claw | 0.79 | 0.21 | 0.70 | 0.007-0.015 | 0.08 | 3.8 | – |
+| v4.1 | mallet | **0.95** | 0.10 | 0.77 | **0.08 → 0.11 → 0.15** | **0.69** | 5.4 | 1.6-1.8 |
+
+(speed-accurate strike: struck with |v_c − v\*| ≤ 15% v\*, gauge runs.)
+
+**Conclusions.**
+1. **Velocity information makes the strike speed controllable.** Both timed policies arrive at the commanded speed
+   (v4.1 with the mallet: slope 0.95, error 10%; v4 with the claw: slope 0.74, error 6%); the released model ignores
+   the command (slopes −0.12 to −0.09) and arrives at ~0.1 m/s with the mallet and ~0.04 m/s with the claw, i.e. it
+   places the hammer. With its last goal 2 cm past the surface it arrives a little faster (0.11-0.19 m/s, slope 0.46)
+   but still at half the commanded speed.
+2. **The hammer's momentum at contact follows the command** for v4.1 (mallet 0.08 → 0.11 → 0.15 N·s, 2-4× the released
+   model's 0.03-0.05). This is the force-related measure that holds at these speeds (29.5).
+3. **v4 and v4.1 differ by hammer:** v4 tracks the light claw best (6% error) but saturates near 0.29 m/s with the
+   333-g mallet; v4.1 tracks the mallet over the whole range but is ~20% slow with the claw.
+4. **Aim is the timed policies' weakness:** their face lands 1.6-1.9 cm from the target, the released model's
+   0.4-0.7 cm. On the nail none meets Leo's 1.2-cm tolerance, so no nail strike counts as accurate for them.
+5. **At 0.2-0.4 m/s no fixture shows the impact itself.** The 20-N nail moved ≤ 0.1 mm within 100 ms of any strike;
+   v4 later pressed it in by 3-6 mm (it presses with more than 20 N against a rigid obstacle). On the gauge, the
+   reading within 100 ms is dominated by the press after contact (v4 ~8 N, v4.1 ~5 N, released ~3 N).
+6. **Drops happen long after the strike** (v4 with the claw: 72-97% of envs, ~2.2 s after contact; released with the
+   2-cm goal: 41-53%, 9-11 s after); v4.1 almost never drops the hammer on the gauge.
+
+**What would test forceful hammering:** strikes several times faster (training beyond 0.4 m/s, arm speed permitting),
+and better aim at contact (a tighter position term near contact, or the pose error weighted more in the last part of
+a block).
 
