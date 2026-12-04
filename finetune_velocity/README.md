@@ -35,6 +35,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4 main run | A100, 3500 epochs from v3 with the bounds fix | Level 0: smooth speed control learned (track success 0.80, arm saturation 0.075); level 1 barely better: the curriculum never left level 0, so no abrupt ramps in training | 26 |
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
+| DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2196,4 +2197,35 @@ Every env of every run lifted the hammer, reached the top pose and struck; none 
 **What would test forceful hammering:** strikes several times faster (training beyond 0.4 m/s, arm speed permitting),
 and better aim at contact (a tighter position term near contact, or the pose error weighted more in the last part of
 a block).
+
+## 30. DexToolBench for v4 and v4.1 (no forgetting of ordinary tool use)
+
+Jobs 24415132-33, `evals/ft_v4`, `evals/ft_v41` (24 object/task pairs × 10 episodes, as section 18; static pose goals
+only). The timed policies run with `--fixed-level 1.0`, which `run_dextoolbench_eval.py` now applies to
+`task.env.trajectory.curriculum` for `SimToolRealTrajectory*` configs; their arm runs at ×3.45 at every level, and
+with fixed goals every goal is a plain static goal (`vel_enabled` is off). The released model and v2 are the runs of
+section 18 (the same evaluation code; the parity check of 29.6 confirmed the harness).
+
+| Category | released | v2 | v4 | v4.1 |
+|---|---|---|---|---|
+| hammer | 98.7% | 100.0% | 100.0% | 100.0% |
+| spatula | 93.6% | 86.3% | 83.0% | 79.7% |
+| eraser | 88.4% | 100.0% | 100.0% | 100.0% |
+| screwdriver | 89.2% | 94.0% | 91.5% | 98.7% |
+| marker | 100.0% | 95.6% | 100.0% | 100.0% |
+| brush | 84.4% | 96.4% | 100.0% | 100.0% |
+| **overall** | **92.4%** | **95.4%** | **95.7%** | **96.4%** |
+
+- **No forgetting; slightly better overall.** v4 95.7% and v4.1 96.4% against 92.4% for the released model. Hammer,
+  eraser, marker and brush are at 100% for both; the gains over the released model are in brush (84 → 100%) and
+  eraser (88 → 100%), as with v2.
+- **Spatula is the one category that drops** (93.6% → 83.0% / 79.7%), from single pairs that swing between
+  versions: flat_spatula flip_over 77.8% (released) → 45.3% (v2) → 32.0% (v4) → 100% (v4.1), and flat_spatula
+  serve_plate 100% → 100% → 100% → **18.8% (v4.1)**. With 10 episodes per pair, single pairs are noisy, but 18.8% is
+  a consistent failure worth a look (e.g. a goal orientation v4.1 does not reach) before relying on v4.1 for spatula
+  tasks. Also short_screwdriver spin_vertical: 68.0% for v4 (87-100% for the others).
+- Caveat as in section 18: each model runs at its own operating point (released ×1, v2 ×1.95, v4 / v4.1 ×3.45 arm
+  speed), so this compares the models as they would be used, not one policy under different conditions.
+- Together with section 29.6: velocity training made the strike speed controllable (v4.1: contact speed follows the
+  command with slope 0.95) without costing ordinary pose-goal tool use.
 
