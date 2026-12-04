@@ -12,7 +12,8 @@ given velocity.
 > goal sequences turned out to be dynamically inconsistent (section 13), so the current version, **v3**, uses smooth
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
-> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run; section 26 its results; section 27 v4.1, the scheduled curriculum (current).**
+> v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run; section 26 its results; section 27 v4.1, the scheduled curriculum; sections 28-30 its results, the force evaluation and DexToolBench;
+> section 31 v4.2, phase weighting, speed changes inside blocks and less arm exploration (current).**
 
 
 ### Overview of everything tried so far (details in the sections named)
@@ -36,6 +37,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
+| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | **Pilot (job 12) to run**: CPU tests, 2000 epochs, play at level 1 against v4.1 | 31 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -67,7 +69,8 @@ capability the project needs. The comparison baseline throughout is the released
 evaluation (strike a force gauge / a nail, impulse and contact speed against the commanded speed) is built and
 validated piece by piece (sec. 29–29.3); its first full run is job 11 (sec. 29.3).
 
-**Open options** (none started; sec. 28):
+**Now (sec. 31):** v4.2 takes up all four options below at once; its MIG pilot (`12_pilot_v42_mig.sbatch`) is the
+next job. The options as they were written after sec. 28:
 1. Weight the tracking reward by phase: decelerating steps are ~3% of moving steps, so they carry ~3% of the reward.
    Give accelerating / decelerating steps more weight (e.g. so that they carry ~25%). Small change, tests that
    hypothesis directly.
@@ -100,7 +103,12 @@ grep -E "^override|SCHEDULED" logs/traj_ft_<job id>.out        # after ~15 min (
 for L in 1.0 0.0; do sbatch --export=ALL,NAME=<name>_L${L},CKPT=<checkpoint>,NODR=1,LEVEL=${L} finetune_velocity/slurm/8_play_traj_mig.sbatch; done
 python finetune_velocity/tools/summarize_play.py <job id 1> <job id 2>   # means over the play logs
 python finetune_velocity/tools/summarize_tb.py <run name>                # training curves in 8 segments
-python finetune_velocity/tests/test_trajectories.py                      # CPU tests (15)
+python finetune_velocity/tests/test_trajectories.py                      # CPU tests (18)
+# v4.2 pilot: tests, 2000 epochs from v4.1, play at level 1 against v4.1 (sec. 31)
+sbatch --export=ALL,NAME=60_v42_pilot finetune_velocity/slurm/12_pilot_v42_mig.sbatch
+# v4.2 A100 run
+sbatch --export=ALL,NAME=<run name>,CKPT=$CK,NODR=1,TRAJCFG=finetune_velocity/trajectory_v42.yaml,ARMSIGMA=0.5,EXTRA=train.params.config.bounds_loss_coef=0.01 \
+    finetune_velocity/slurm/6_train_traj_a100.sbatch
 ```
 
 ---
@@ -2229,3 +2237,93 @@ section 18 (the same evaluation code; the parity check of 29.6 confirmed the har
 - Together with section 29.6: velocity training made the strike speed controllable (v4.1: contact speed follows the
   command with slope 0.95) without costing ordinary pose-goal tool use.
 
+
+## 31. v4.2: weighting the speed changes, more of them, and less arm exploration (design; pilot job 12)
+
+**Why.** Abrupt deceleration is the capability the project needs, and no version has improved it: at level 1 the
+decelerating velocity error stayed at 0.139-0.140 m/s, twice the steady error (sec. 28). Three reasons, each with a
+change, plus the training-speed problem of v4.1:
+
+1. **Decelerating steps carry ~3% of the tracking reward** (shares 0.03 / 0.94 / 0.03 in every play log), so getting
+   them right barely changes the return. **Change 1, phase weighting:** moving steps whose reference accelerates or
+   decelerates (|a_ref| > 1 m/s² along the path) and the 9 control steps (0.15 s) after such a phase pay
+   5 × the tracking reward. The settle window covers what follows a speed change: the overshoot after speeding up
+   (v4.1's strikes overshoot on the way down and slow to v\* before contact, keeping only 0.66-0.81 of their approach
+   peak, sec. 29.6) and the lag after slowing down.
+2. **Each block changes speed only at its start and end**, so even with abrupt ramps a block spends most of its time
+   cruising. **Change 2, speed changes inside blocks:** a share of blocks (0.5 at level 0 → 0.75 at level 1) gets
+   1..2 (level 0) to 1..4 (level 1) events between the start and end ramps. An event is a change of plateau,
+   alternately to a slow one ([0.3, 0.55] × the block's peak speed) and a fast one ([0.75, 1] × peak), or (15% → 35% of
+   events) a stop and go: down to 0.03-0.08 m/s, on for 0-2 cm, then up again. Every transition is a quintic
+   smoothstep within the block's acceleration limit a_max (3 → 6 m/s²); with probability abruptFrac (0 → 0.5) it is
+   exactly as steep as a_max allows, otherwise up to 2.5 × longer. Blocks with events draw their start / end ramps
+   0.6 × as long (never below the shortest ramps), to leave room.
+3. **The arm explores with σ ≈ 1.3**, wider than the action range, and training never changed it (entropy constant
+   at 48.9). Tracking a fast speed change needs precise arm actions; with this noise most sampled actions near a
+   change are wrong. **Change 3:** at the start, the learned log-std of the 7 arm actions is lowered to log 0.5 in all
+   6 SAPG rows (`--arm-sigma 0.5`); the hand's exploration, the means and the critic stay as they were. PPO can raise
+   it again if that pays.
+4. **Training speed:** v4.1 trained at half v4's speed (348 vs 700 epochs/h on the A100) because each reset batch calls
+   the sampler once per level group (11 groups at grid 0.1). **Change 4:** level grid 0.25 (5 groups), and L_max = 1
+   from the start (v4.1 already reached it; blocks still draw their level in [0, 1]).
+
+**What the sampler change does** (CPU tests `test_speed_change_profile`, `test_speed_changes_in_blocks`, v4.2
+settings, 1500 set poses):
+
+| | level 0 | level 1 |
+|---|---|---|
+| feasible blocks (without changes) | 0.90 (0.90) | 0.88 (0.88) |
+| blocks with events, events per block | 0.49, 0.65 | 0.74, 1.75 |
+| blocks with a stop and go | 0.05 | 0.36 |
+| time with \|a_ref\| > 1 m/s² (without changes) | 0.062 (0.059) | 0.075 (0.048) |
+| time weighted 5 × (transient + 0.15 s after; without changes) | 0.15 (0.13) | 0.20 (0.12) |
+| block duration, mean | 2.1 s (2.1 s) | 3.4 s (3.0 s) |
+
+A speed change at these accelerations lasts only ~0.05-0.1 s, so the share of transient time grows less than the
+number of changes; the settle windows and the 5 × weight are what move the reward: at level 1 the weighted steps
+(20% of moving time) carry roughly half of the tracking reward (v4.1: ~6% of the time, ~6% of the reward). Every
+transition stays within a_max (|d(v²)/ds| ≤ 2 a_max at every waypoint, tested), and the waypoint schedule is
+unchanged otherwise.
+
+**Settings** (`finetune_velocity/trajectory_v42.yaml`, merged over `trajectory.yaml` by
+`launch_from_pretrained.py --trajectory-config`). In `trajectory.yaml` every new key is off (`phaseWeight` 1,
+`speedChangeProb` 0), and with them off the sampler draws exactly the same random numbers as before, so v4.1 and
+earlier runs are reproduced without the file.
+
+| key | v4.2 | meaning |
+|---|---|---|
+| `timed.phaseWeight` | 5.0 | weight of transient and settle steps in the tracking reward |
+| `timed.phaseAccel` | 1.0 m/s² | \|a_ref\| above which a step is transient (as the phase statistics) |
+| `timed.settleSteps` | 9 | control steps after a transient phase that are still weighted |
+| `speedChangeProb` | [0.5, 0.75] | share of blocks with events (level 0, level 1) |
+| `speedChangeMax` | [2, 4] | events per block at most |
+| `nearStopFrac` | [0.15, 0.35] | share of events that are stop and go |
+| `speedChangeLow` | 0.3 | slow plateaus in [0.3, 0.55] × peak |
+| `nearStopSpeed`, `nearStopDwell` | [0.03, 0.08] m/s, [0, 0.02] m | stop-and-go speed and length |
+| `curriculum.initLevel`, `levelGrid` | 1.0, 0.25 | change 4 |
+| `--arm-sigma` (launcher) | 0.5 | change 3; writes `<checkpoint>_armsigma0.5.pth` next to the start checkpoint and logs the arm std per SAPG row before / after |
+
+**Code.** `trajectory_goals.speed_change_profile` (events; returns the speed factor along the path) and
+`phase_window` (transient / settle bookkeeping), both tested on the CPU; `sample_motion_chunks` multiplies the speed
+window by the factor and returns `n_changes`; `SimToolRealTrajectory._traj_params_at` passes the new ranges;
+`SimToolRealTrajectoryTimed.compute_kuka_reward` computes a_ref at the centre of the head-velocity window (the time
+v_ref is taken at) and weights `r_track`; `launch_from_pretrained.py` has `--trajectory-config` and `--arm-sigma`;
+`6_train_traj_a100.sbatch` takes `TRAJCFG`, `ARMSIGMA` and `EPOCHS`.
+
+**New statistics** (training and play logs, end of each `[trajectory] step` line; `summarize_play.py` reads them):
+`weighted share` (moving steps weighted by phaseWeight), `settle share` and its `|dv|`, `speed err after accel` /
+`after decel` (signed (|v| along v_ref − |v_ref|) / |v_ref| in the settle window: > 0 after speeding up = overshoot,
+> 0 after slowing down = still too fast), `blocks with speed changes` (share, events per block). The existing
+accel / steady / decel phase statistics are unchanged (they now include the decelerations inside blocks).
+
+**Pilot** (`slurm/12_pilot_v42_mig.sbatch`, one MIG job, ~3.5-5 h): CPU tests (stop on failure) → 2000 epochs from
+v4.1 epoch 2250 with all four changes (768 envs, NODR, bounds fix; the first 20 epochs train only the critic, so the
+first lines show v4.1 on the v4.2 blocks) → deterministic play at fixed level 1 for 22 min each (including start-up): the pilot's last
+checkpoint and v4.1, each on v4.1's blocks (the comparison of sec. 28) and on v4.2's blocks → play summaries.
+
+What to compare (v4.1 → v4.2 pilot, deterministic play, level 1, v4.1's blocks): decelerating |dv| 0.139 m/s → aim
+≤ 0.10; lost rate 0.37 → not worse; static success 0.93 → not much worse. On v4.2's blocks: settle |dv| and the speed
+errors after accelerating / decelerating, both policies. A 2000-epoch MIG pilot is small (sec. 25), so a clear drop
+in the decelerating error is a go for the A100 run; no change is not yet a no-go. If tracking gets worse, the four
+changes are separable: `phaseWeight` 1 or `speedChangeProb` 0 in an overlay, or `ARMSIGMA=` (empty) for the
+checkpoint's own σ. Level 0 (track success 0.80) and the force evaluation (sec. 29.6) are checked on the A100 run.

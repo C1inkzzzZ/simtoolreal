@@ -20,5 +20,9 @@ source finetune_velocity/slurm/_common.sh
 DR=""
 if [ -n "${NODR}" ]; then DR="--no-step-randomization"; fi
 if [ -n "${ARM}" ]; then DR="${DR} --arm-mult ${ARM}"; fi
+# TRAJCFG=<yaml>: merged over trajectory.yaml (v4.2: finetune_velocity/trajectory_v42.yaml); ARMSIGMA=<std>: arm
+# exploration std at the start (v4.2: 0.5); EPOCHS (default 3500). README section 31.
+if [ -n "${TRAJCFG}" ]; then DR="${DR} --trajectory-config ${TRAJCFG}"; fi
+if [ -n "${ARMSIGMA}" ]; then DR="${DR} --arm-sigma ${ARMSIGMA}"; fi
 python finetune_velocity/launch_from_pretrained.py --task ${TASK:-timed} --num-envs 24576 --name ${NAME:-40_traj_v1} \
-    --checkpoint ${CKPT:-pretrained_policy/model.pth} --max-epochs 3500 --save-every 250 ${DR} ${EXTRA}
+    --checkpoint ${CKPT:-pretrained_policy/model.pth} --max-epochs ${EPOCHS:-3500} --save-every 250 ${DR} ${EXTRA}

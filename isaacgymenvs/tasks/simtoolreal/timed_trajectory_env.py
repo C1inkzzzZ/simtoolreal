@@ -33,7 +33,8 @@ from torch import Tensor
 from isaacgymenvs.tasks.simtoolreal.env import SimToolReal
 from isaacgymenvs.tasks.simtoolreal.trajectory_env import END, MOVE, PLAIN, SET, SimToolRealTrajectory
 from isaacgymenvs.tasks.simtoolreal.trajectory_goals import (
-    draw_block_levels, interpolate_reference, reference_segment, regression_stats, waypoint_times, windowed_velocity,
+    draw_block_levels, interpolate_reference, phase_window, reference_segment, regression_stats, waypoint_times,
+    windowed_velocity,
 )
 from isaacgymenvs.tasks.simtoolreal.velocity_env import SimToolRealVelocity
 from isaacgymenvs.tasks.simtoolreal.velocity_goals import ScheduledCurriculum, quat_rotate_xyzw
@@ -53,6 +54,10 @@ TT_NAMES = [
     # per-block difficulty (README section 27): sum of the levels of started blocks; hard blocks (level >= hardLevel):
     # started, lost, moving steps, tracking successes, decelerating steps and their |v - v_ref|
     "blk_lv_sum", "blk_hard_started", "hard_lost", "hard_steps", "hard_track", "hard_dec_n", "hard_dec_dv",
+    # v4.2 (README section 31): moving steps weighted by phaseWeight; settle window (settleSteps after an accelerating
+    # or decelerating phase): steps and |v - v_ref|, and the signed speed error (|v| along v_ref - |v_ref|) / |v_ref|
+    # after an accelerating phase (> 0: overshoot) and after a decelerating one (> 0: still too fast)
+    "w_steps", "st_n", "st_dv", "st_acc_n", "st_acc_err", "st_dec_n", "st_dec_err",
 ]
 TT = {k: i for i, k in enumerate(TT_NAMES)}
 
@@ -66,6 +71,12 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self.tm_w_pos = float(tm.get("wPos", 5.0))
         self.tm_w_vel = float(tm.get("wVel", 5.0))
         self.tm_omega_pen = float(tm.get("omegaPenalty", 0.0))
+        # v4.2 (README section 31): moving steps whose reference accelerates or decelerates (|a_ref| > phaseAccel m/s^2
+        # along the path, at the centre of the head-velocity window) and the settleSteps after such a phase pay
+        # phaseWeight x the tracking reward. phaseWeight 1: off (v4.1)
+        self.tm_phase_w = float(tm.get("phaseWeight", 1.0))
+        self.tm_phase_acc = float(tm.get("phaseAccel", 1.0))
+        self.tm_settle = int(tm.get("settleSteps", 9))
         self.tm_min_samples = int(tm.get("minSamples", 100000))
         # curriculum ranges of the tracking terms (override the event-driven ones of the same names)
         self.tm_ranges = {dst: tm[src] for src, dst in (("sigmaPos", "sigma_pos"), ("sigmaV", "sigma_v"),
@@ -95,7 +106,8 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self._traj_curriculum.min_samples = self.tm_min_samples
         self._vel_apply_level()
         print(f"[trajectory] TIME-INDEXED: preview steps {self.tm_preview}, wPos {self.tm_w_pos}, wVel {self.tm_w_vel}, "
-              f"omega penalty {self.tm_omega_pen}, curriculum min samples {self.tm_min_samples} moving steps, "
+              f"omega penalty {self.tm_omega_pen}, phase weight {self.tm_phase_w} (|a_ref| > {self.tm_phase_acc} m/s^2 "
+              f"and {self.tm_settle} settle steps), curriculum min samples {self.tm_min_samples} moving steps, "
               f"ranges {self.tm_ranges}")
         if self._tm_sched is not None:
             sc = self._tm_sched
@@ -123,6 +135,9 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self._tcr_last = (0.0, 0.0, 0.0)
         # difficulty level of each env's current block (sets its shape and tracking tolerances)
         self.traj_block_level = torch.full((n,), float(self._traj_curriculum.level), device=dev)
+        # control steps since the reference last accelerated / decelerated in this block, and the sign of that phase
+        self.traj_since_tr = torch.full((n,), 1 << 20, dtype=torch.long, device=dev)
+        self.traj_last_tr = torch.zeros(n, dtype=torch.long, device=dev)
 
     def _range_at(self, key: str, lv: Tensor) -> Tensor:
         """Per-env value of a (level 0, level 1) range at the per-env levels lv."""
@@ -144,6 +159,12 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
 
     def _tau(self) -> Tensor:
         return self.traj_clock.float() * self.control_dt
+
+    def _ref_accel(self, tau: Tensor, tan: Tensor) -> Tensor:
+        """Acceleration of the reference along `tan` at time tau (central difference over one control step)."""
+        dt = self.control_dt
+        t0 = (tau - dt).clamp(min=0.0)
+        return ((self._ref(tau + dt)["vel"] - self._ref(t0)["vel"]) * tan).sum(-1) / (tau + dt - t0)
 
     # ------------------------------------------------------------------------------------------------------------------
     # Observations: goal_lookahead / goal_preview = the reference previewSteps ahead; traj_progress = time remaining
@@ -221,6 +242,8 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self.traj_clock[ids] = 0
         self.traj_lost[ids] = False
         self.traj_idx[ids] = 0
+        self.traj_since_tr[ids] = 1 << 20
+        self.traj_last_tr[ids] = 0
         lv = self.traj_block_level[ids]
         self._tt[TT["blk_lv_sum"]] += lv.sum()
         self._tt[TT["blk_hard_started"]] += (lv >= self.tm_hard_level - 1e-6).sum()
@@ -318,14 +341,21 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         wp_tick = (is_move | waiting) & (ref["k"] != self.traj_idx)
         self.traj_idx = torch.where(is_move | waiting, ref["k"], self.traj_idx)
         tau_v = (self.traj_clock.float() - 0.5 * (self.traj_vel_window - 1)).clamp(min=0.0) * dt
-        v_ref = self._ref(tau_v)["vel"]  # reference velocity at the centre of the head-velocity window
+        ref_v = self._ref(tau_v)
+        v_ref = ref_v["vel"]  # reference velocity at the centre of the head-velocity window
         speed_ref = v_ref.norm(dim=-1).clamp(min=self.traj_v_floor)
+        # v4.2: accelerating / decelerating reference and the settle window after it (at the same time as v_ref)
+        a_ref_v = self._ref_accel(tau_v, ref_v["tan"])
+        transient, settle, self.traj_since_tr, self.traj_last_tr = phase_window(
+            a_ref_v, is_move, self.traj_since_tr, self.traj_last_tr, self.tm_phase_acc, self.tm_settle)
+        weighted = transient | settle
+        w_phase = 1.0 + (self.tm_phase_w - 1.0) * weighted.float()
         dv = (self.head_vel - v_ref).norm(dim=-1)
         # tracking tolerances of each env's own block level (equal to the global level without mixLevels)
         lv = self.traj_block_level
         q_pos = torch.exp(-kp_dist / self._range_at("sigma_pos", lv))
         q_v = torch.exp(-dv / (self._range_at("sigma_v", lv) * speed_ref))
-        r_track = (self.tm_w_pos * q_pos + self.tm_w_vel * q_v) * is_move
+        r_track = (self.tm_w_pos * q_pos + self.tm_w_vel * q_v) * is_move * w_phase
         rows = torch.arange(self.num_envs, device=self.device)
         domega = (self.object_angvel - self.traj_omega[rows, self.traj_idx]).norm(dim=-1)
         r_omega = -self.tm_omega_pen * (domega * self.traj_omega_lever / speed_ref).clamp(max=self.traj_dense_cap)
@@ -394,7 +424,8 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self.extras["episode_cumulative"] = episode_cumulative
 
         self._timed_accumulate(is_move, is_hold, waiting, ref, v_ref, speed_ref, kp_dist, dv, q_pos, q_v, r_track,
-                               r_omega, keypoint_rew, bonus_hold, static_success, track_succ, lost_now, domega)
+                               r_omega, keypoint_rew, bonus_hold, static_success, track_succ, lost_now, domega,
+                               weighted=weighted, settle=settle)
         self._timed_update_curriculum_and_stats()
 
         # TIMED: advance the clock; moving envs that go on get the next reference as their goal
@@ -410,7 +441,8 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
     # Diagnostics and curriculum
     # ------------------------------------------------------------------------------------------------------------------
     def _timed_accumulate(self, is_move, is_hold, waiting, ref, v_ref, speed_ref, kp_dist, dv, q_pos, q_v, r_track,
-                          r_omega, keypoint_rew, bonus_hold, static_success, track_succ, lost_now, domega):
+                          r_omega, keypoint_rew, bonus_hold, static_success, track_succ, lost_now, domega,
+                          weighted=None, settle=None):
         mv = is_move.float()
         tan = ref["tan"]
         rel = self.head_pos - ref["head"]
@@ -465,6 +497,14 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         vals.update({"hard_lost": (lost_now & hard_m).float().sum(), "hard_steps": hard.sum(),
                      "hard_track": (track_succ.float() * hard).sum(), "hard_dec_n": (ph["dec"] * hard).sum(),
                      "hard_dec_dv": (ph["dec"] * hard * dv_abs).sum()})
+        if weighted is not None:
+            st = settle.float()
+            v_hat = v_ref / v_ref.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+            err = ((self.head_vel * v_hat).sum(-1) - v_ref.norm(dim=-1)) / speed_ref  # signed, relative
+            s_acc, s_dec = st * (self.traj_last_tr > 0).float(), st * (self.traj_last_tr < 0).float()
+            vals.update({"w_steps": weighted.float().sum(), "st_n": st.sum(), "st_dv": (st * dv_abs).sum(),
+                         "st_acc_n": s_acc.sum(), "st_acc_err": (s_acc * err).sum(), "st_dec_n": s_dec.sum(),
+                         "st_dec_err": (s_dec * err).sum()})
         for name, m in ph.items():
             vals[f"ph_n_{name}"] = m.sum()
             vals[f"ph_dv_{name}"] = (m * dv_abs).sum()
@@ -540,6 +580,20 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
             st["traj/hard_track_success"] = g["hard_track"] / g["hard_steps"]
         if g["hard_dec_n"] > 0:
             st["traj/hard_dec_dv"] = g["hard_dec_dv"] / g["hard_dec_n"]
+        # v4.2: weighted share, settle window, speed-change events of the blocks sampled in this window
+        st["traj/phase_weighted_share"] = g["w_steps"] / nm
+        st["traj/settle_share"] = g["st_n"] / nm
+        if g["st_n"] > 0:
+            st["traj/settle_dv"] = g["st_dv"] / g["st_n"]
+        if g["st_acc_n"] > 0:
+            st["traj/settle_after_acc_speed_err"] = g["st_acc_err"] / g["st_acc_n"]
+        if g["st_dec_n"] > 0:
+            st["traj/settle_after_dec_speed_err"] = g["st_dec_err"] / g["st_dec_n"]
+        ch = self._traj_changes.cpu().tolist()
+        self._traj_changes.zero_()
+        if ch[0] > 0:
+            st["traj/speed_change_block_frac"] = ch[1] / ch[0]
+            st["traj/speed_change_events_per_block"] = ch[2] / ch[0]
 
         if self._tm_sched is not None:
             sc = self._tm_sched
@@ -596,5 +650,11 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
                    f"{st.get('traj/hard_dec_dv', float('nan')):.3f} m/s"
                    + (f" braked {self._tm_sched.braked}" if self._tm_sched is not None else "")
                    if (self.tm_mix or self._tm_sched is not None) else "")
+                + f" | weighted share {st['traj/phase_weighted_share']:.2f} settle share {st['traj/settle_share']:.2f}"
+                f" |dv| {st.get('traj/settle_dv', float('nan')):.3f} m/s, speed err after accel "
+                f"{st.get('traj/settle_after_acc_speed_err', float('nan')):+.2f} after decel "
+                f"{st.get('traj/settle_after_dec_speed_err', float('nan')):+.2f} | blocks with speed changes "
+                f"{st.get('traj/speed_change_block_frac', float('nan')):.2f} "
+                f"({st.get('traj/speed_change_events_per_block', float('nan')):.2f} events/block)"
             )
         self.extras.update(self._vel_stats)

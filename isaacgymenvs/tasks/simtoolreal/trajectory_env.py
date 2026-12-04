@@ -111,6 +111,12 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             "ramp_up_min": self._as_range(tcfg.get("rampUpMin", 0.15)),
             "ramp_down_min": self._as_range(tcfg.get("rampDownMin", 0.15)),
             "abrupt_frac": self._as_range(tcfg.get("abruptFrac", 0.0)),
+            # speed changes inside the motion (v4.2, README section 31; trajectory_goals.speed_change_profile): share
+            # of blocks with events, events per block at most (rounded), share of events that are near-stop dips.
+            # Off by default (v4.1 and earlier)
+            "change_prob": self._as_range(tcfg.get("speedChangeProb", 0.0)),
+            "change_max": self._as_range(tcfg.get("speedChangeMax", 0)),
+            "near_stop_frac": self._as_range(tcfg.get("nearStopFrac", 0.0)),
         }
         self.traj_fixed = dict(
             spacing=float(tcfg.get("spacing", 0.03)),
@@ -119,6 +125,9 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             volume_margin=float(tcfg.get("volumeMargin", 0.10)),
             min_head_z=float(tcfg.get("minHeadZ", 0.58)),
             tries=int(tcfg.get("tries", 8)),
+            change_low=float(tcfg.get("speedChangeLow", 0.3)),
+            near_stop_speed=tuple(float(x) for x in tcfg.get("nearStopSpeed", [0.03, 0.08])),
+            near_stop_dwell=tuple(float(x) for x in tcfg.get("nearStopDwell", [0.0, 0.02])),
         )
         self.traj_v_floor = float(tcfg.get("vFloor", 0.1))
         self.traj_abandon = float(tcfg.get("abandonDist", 0.15))
@@ -168,12 +177,14 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             v_max=c["v_max"], bend_deg=c["bend_deg"], rot_max_deg=c["rot_max_deg"],
             n_seg_max=max(1, int(round(c["n_seg_max"]))), cone_deg=c["cone_deg"], p_arc=c["p_arc"],
             arc_max_deg=c["arc_max_deg"], a_max=c["a_max"], ramp_up=(c["ramp_up_min"], 0.6),
-            ramp_down=(c["ramp_down_min"], 0.4), abrupt_frac=c["abrupt_frac"], **self.traj_fixed,
+            ramp_down=(c["ramp_down_min"], 0.4), abrupt_frac=c["abrupt_frac"], change_prob=c["change_prob"],
+            change_max=max(0, int(round(c["change_max"]))), near_stop_frac=c["near_stop_frac"], **self.traj_fixed,
         )
 
     def _vel_alloc(self):
         super()._vel_alloc()
         n, dev, K = self.num_envs, self.device, self.traj_fixed["k_max"]
+        self._traj_changes = torch.zeros(3, device=dev)
         self.phase = torch.zeros(n, dtype=torch.long, device=dev)
         self.traj_pos = torch.zeros(n, K, 3, device=dev)
         self.traj_quat = torch.zeros(n, K, 4, device=dev)
@@ -338,6 +349,10 @@ class SimToolRealTrajectory(SimToolRealVelocity):
                           ("wp_tan", self.traj_tan), ("wp_head", self.traj_head), ("wp_s", self.traj_s)):
             buf[ok] = out[name][feas]
         self.traj_n[ok] = out["n_wp"][feas]
+        # speed-change events of the stored blocks: (blocks, blocks with events, events), read by the timed stats
+        nc = out["n_changes"][feas]
+        self._traj_changes += torch.stack([torch.tensor(float(len(ok)), device=nc.device), (nc > 0).float().sum(),
+                                           nc.float().sum()])
         self.traj_idx[ok] = 0
         self.traj_peak[ok] = out["wp_vel"][feas].norm(dim=-1).max(dim=1).values
         self.traj_omega[ok] = waypoint_angular_velocity(out["wp_quat"][feas], out["wp_vel"][feas], out["wp_s"][feas],

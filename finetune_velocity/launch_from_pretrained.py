@@ -82,6 +82,12 @@ def parse_args():
                         "DexToolBench evaluation does (README section 22)")
     p.add_argument("--arm-mult", type=float, default=None,
                    help="trajectory task: constant arm-speed multiplier (overrides trajectory.yaml armSpeedMult)")
+    p.add_argument("--trajectory-config", default=None,
+                   help="trajectory tasks: a YAML file merged over trajectory.yaml (e.g. trajectory_v42.yaml)")
+    p.add_argument("--arm-sigma", type=float, default=None,
+                   help="exploration std of the 7 arm actions at the start: the checkpoint's learned log-std of those "
+                        "dims (every SAPG row) is lowered to log(arm_sigma) where it is higher (README section 31); "
+                        "weights load mode only")
     p.add_argument("overrides", nargs="*", help="extra key=value config overrides (values parsed as YAML)")
     return p.parse_args()
 
@@ -113,7 +119,41 @@ def widened_checkpoint(src: str, target_obs: int, target_state: int) -> str:
     return dst
 
 
-def configure_task(cfg, task: str):
+NUM_ARM_ACTIONS = 7  # the first 7 actions drive the arm joints (the env uses actions[:, :7] for the arm)
+
+
+def arm_sigma_checkpoint(src: str, arm_sigma: float) -> str:
+    """Return a checkpoint whose arm-action exploration std is at most arm_sigma; create it once next to src.
+
+    rl_games keeps the policy's log-std in a2c_network.sigma (sigma_activation None, so std = exp(sigma)); with SAPG
+    (fixed_sigma coef_cond) it has one row per exploration block, (6, 29). Only the first 7 columns change, and only
+    downwards; the hand dims, the means and the critic stay as they are.
+    """
+    import math
+    dst = os.path.splitext(src)[0] + f"_armsigma{arm_sigma:g}.pth"
+    if os.path.exists(dst):
+        print(f"[launch] using cached arm-sigma checkpoint {dst}")
+        return dst
+    ckpt = expand_checkpoint.load(src)
+    w = expand_checkpoint._weights(ckpt)[0]
+    keys = [k for k in w["model"] if k.endswith("a2c_network.sigma")]
+    assert len(keys) == 1, f"expected one a2c_network.sigma in {src}, found {keys}"
+    sig = w["model"][keys[0]]
+    assert sig.shape[-1] > NUM_ARM_ACTIONS, f"unexpected sigma shape {tuple(sig.shape)}"
+    before = sig[..., :NUM_ARM_ACTIONS].exp()
+    new = sig.clone()
+    new[..., :NUM_ARM_ACTIONS] = torch.clamp(sig[..., :NUM_ARM_ACTIONS], max=math.log(arm_sigma))
+    w["model"][keys[0]] = new
+    print(f"[launch] {keys[0]} {tuple(sig.shape)}: arm std (per SAPG row, mean over the 7 arm dims) "
+          f"{[round(float(x), 3) for x in before.reshape(-1, NUM_ARM_ACTIONS).mean(-1)]} -> "
+          f"{[round(float(x), 3) for x in new[..., :NUM_ARM_ACTIONS].exp().reshape(-1, NUM_ARM_ACTIONS).mean(-1)]}; "
+          f"hand std mean {float(sig[..., NUM_ARM_ACTIONS:].exp().mean()):.3f} (unchanged)")
+    torch.save(ckpt, dst)
+    print(f"[launch] arm-sigma checkpoint saved to {dst}")
+    return dst
+
+
+def configure_task(cfg, task: str, trajectory_config=None):
     """Velocity / trajectory task on top of the released config. Returns (target obs size, target state size)."""
     t = TASKS[task]
     env = cfg.task.env
@@ -121,6 +161,9 @@ def configure_task(cfg, task: str):
     sizes = dict(EXTRA_SIZES)
     if task in ("trajectory", "timed"):
         env.trajectory = OmegaConf.load(os.path.join(HERE, "trajectory.yaml"))
+        if trajectory_config:
+            env.trajectory = OmegaConf.merge(env.trajectory, OmegaConf.load(trajectory_config))
+            print(f"[launch] merged {trajectory_config} over trajectory.yaml")
         sizes["goal_preview"] = EXTRA_SIZES["goal_lookahead"] * len(env.trajectory.get("previewOffsets", []) or [])
     cfg.task.name = t["name"]
     cfg.task_name = t["name"]
@@ -224,9 +267,14 @@ def main():
 
     ckpt = os.path.abspath(args.checkpoint)
     if velocity:
-        target_obs, target_state = configure_task(cfg, args.task)
+        assert args.trajectory_config is None or args.task in ("trajectory", "timed"), \
+            "--trajectory-config is for the trajectory tasks"
+        target_obs, target_state = configure_task(cfg, args.task, args.trajectory_config)
         if args.load_mode == "weights":
             ckpt = os.path.abspath(widened_checkpoint(ckpt, target_obs, target_state))
+    if args.arm_sigma is not None:
+        assert args.load_mode == "weights", "--arm-sigma changes the weights; use --load-mode weights"
+        ckpt = os.path.abspath(arm_sigma_checkpoint(ckpt, args.arm_sigma))
     cfg.checkpoint = ckpt
     cfg.train.params.load_checkpoint = True
     cfg.train.params.load_path = ckpt

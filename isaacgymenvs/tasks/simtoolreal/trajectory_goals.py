@@ -58,6 +58,23 @@ class TrajParams:
     # abrupt starts and strike-like stops (README section 24). Note: the waypoints are `spacing` apart, so the realised
     # acceleration is also capped at about v^2 / (2 spacing)
     abrupt_frac: float = 0.0
+    # speed changes inside the motion (v4.2, README section 31): a share change_prob of blocks gets 1..change_max
+    # events between the speed-up and the slow-down ramp, each in its own equal part of that stretch. An event is a
+    # change to a new plateau speed (alternately slow, [change_low, 0.55] x peak, and fast, [0.75, 1] x peak), or
+    # (share near_stop_frac) a dip: down to a near-stop speed (near_stop_speed, m/s), on for near_stop_dwell m, then up
+    # to a new plateau. Every transition is a quintic smoothstep at most as steep as a_max allows; with probability
+    # abrupt_frac exactly that steep, otherwise up to change_stretch[1] times longer. Off by default.
+    change_prob: float = 0.0
+    change_max: int = 0
+    change_low: float = 0.3
+    near_stop_frac: float = 0.0
+    near_stop_speed: Tuple[float, float] = (0.03, 0.08)
+    near_stop_dwell: Tuple[float, float] = (0.0, 0.02)
+    change_min_part: float = 0.03  # m, an event needs at least this much path; fewer events on shorter stretches
+    # transitions that are not abrupt are this many times longer than the shortest (peak acceleration a_max / stretch,
+    # so that most changes still accelerate faster than the 1 m/s^2 the phase weighting and statistics look at)
+    change_stretch: Tuple[float, float] = (1.0, 2.5)
+    change_ramp_scale: float = 0.6  # blocks with events draw their start / end ramps this much shorter (more room)
     spacing: float = 0.03  # m of arc length between waypoints (widened if the chunk would exceed k_max waypoints)
     k_max: int = 48  # waypoints per chunk (the last one is the end stop)
     down_frac: float = 0.25
@@ -101,6 +118,79 @@ def _uniform(lo_hi, m, dev, generator):
 
 def _unit(v: Tensor) -> Tensor:
     return v / v.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+
+
+_SMOOTHSTEP_DMAX = 1.875  # max over [0, 1] of S'(x)
+
+
+def _transition_length(v_hi: Tensor, dv: Tensor, a_max: float) -> Tensor:
+    """Shortest path length (m) of a smoothstep speed change by dv whose speed stays <= v_hi, at acceleration <= a_max:
+    a = v dv/ds <= v_hi |dv| S'max / L."""
+    return _SMOOTHSTEP_DMAX * v_hi * dv.abs() / a_max
+
+
+def speed_change_profile(s: Tensor, start: Tensor, end: Tensor, peak: Tensor, params: TrajParams,
+                         generator: Optional[torch.Generator] = None):
+    """Speed factor g(s) in (0, 1] (m, K) for the stretch [start, end] (m,) of each block between its ramps, and the
+    number of events (m,). g = 1 before the first event; each event adds smoothstep transitions inside its own part of
+    the stretch, so the acceleration bound of every transition holds where the ramps' window is 1. Transitions take
+    between the shortest length a_max allows (abrupt) and change_stretch times that."""
+    m, dev = s.shape[0], s.device
+    g = torch.ones_like(s)
+    n_ev = torch.zeros(m, dtype=torch.long, device=dev)
+    if params.change_prob <= 0 or params.change_max <= 0:
+        return g, n_ev
+    width = (end - start).clamp(min=0.0)
+    has = torch.rand(m, device=dev, generator=generator) < params.change_prob
+    drawn = torch.randint(1, params.change_max + 1, (m,), device=dev, generator=generator)
+    room = torch.floor(width / params.change_min_part).long()
+    n_ev = torch.where(has, torch.minimum(drawn, room), torch.zeros_like(drawn)).clamp(min=0)
+    part = width / n_ev.clamp(min=1).float()
+    pk = peak.clamp(min=1e-3)
+    c_prev = torch.ones(m, device=dev)  # current plateau, fraction of peak
+    a = params.a_max
+
+    def step(c0, c1, s0, L):  # smoothstep from c0 to c1 over [s0, s0 + L]
+        x = (s - s0.unsqueeze(1)) / L.clamp(min=1e-6).unsqueeze(1)
+        return (c1 - c0).unsqueeze(1) * smoothstep(x)
+
+    for i in range(params.change_max):
+        active = i < n_ev
+        p0 = start + i * part
+        # new plateau, alternately slow and fast so that every event is a clear speed change: from a fast plateau
+        # (> 0.65 peak) to [change_low, 0.55] x peak, from a slow one to [0.75, 1] x peak; the change is limited so
+        # that one transition fits the part (speed <= peak along it)
+        c_lo = _uniform((params.change_low, 0.55), m, dev, generator)
+        c_hi = _uniform((0.75, 1.0), m, dev, generator)
+        c_new = torch.where(c_prev > 0.65, c_lo, c_hi)
+        d_cap = a * part / (_SMOOTHSTEP_DMAX * pk * pk)
+        c_new = c_prev + (c_new - c_prev).clamp(min=-d_cap, max=d_cap)
+        abrupt = torch.rand(m, device=dev, generator=generator) < params.abrupt_frac
+        # level change: one transition, shortest length a_max allows or a random longer one, at a random place
+        L_min = _transition_length(torch.maximum(c_prev, c_new) * pk, (c_new - c_prev) * pk, a).clamp(max=part)
+        stretch = _uniform(params.change_stretch, m, dev, generator)
+        L = torch.where(abrupt, L_min, torch.minimum(L_min * stretch, part))
+        s0 = p0 + (part - L) * torch.rand(m, device=dev, generator=generator)
+        g_change = step(c_prev, c_new, s0, L)
+        # dip: down to a near-stop speed, dwell, up to c_new (fall back to the level change if it does not fit)
+        c_stop = torch.minimum(_uniform(params.near_stop_speed, m, dev, generator) / pk, c_prev)
+        dwell = _uniform(params.near_stop_dwell, m, dev, generator)
+        L1 = _transition_length(c_prev * pk, (c_stop - c_prev) * pk, a)
+        L2 = _transition_length(torch.maximum(c_new, c_stop) * pk, (c_new - c_stop) * pk, a)
+        spare = part - L1 - L2 - dwell
+        dip = (torch.rand(m, device=dev, generator=generator) < params.near_stop_frac) & (spare >= 0)
+        spare = spare.clamp(min=0.0)
+        # gentle dips: both transitions stretched like a level change, within the part
+        e1 = L1 * (_uniform(params.change_stretch, m, dev, generator) - 1.0)
+        e2 = L2 * (_uniform(params.change_stretch, m, dev, generator) - 1.0)
+        fit = torch.where(abrupt, torch.zeros(m, device=dev), (spare / (e1 + e2).clamp(min=1e-9)).clamp(max=1.0))
+        L1, L2 = L1 + fit * e1, L2 + fit * e2
+        d0 = p0 + (part - L1 - dwell - L2) * torch.rand(m, device=dev, generator=generator)
+        g_dip = step(c_prev, c_stop, d0, L1) + step(c_stop, c_new, d0 + L1 + dwell, L2)
+        g = g + torch.where((active & dip).unsqueeze(1), g_dip, torch.where(active.unsqueeze(1), g_change,
+                                                                               torch.zeros_like(g)))
+        c_prev = torch.where(active, c_new, c_prev)
+    return g.clamp(min=0.0, max=1.0), n_ev
 
 
 def _bend_segment(head, tangent, q_cur, L, params, generator):
@@ -176,6 +266,7 @@ def sample_motion_chunks(
       length (N,)       head path length (m)
       is_down (N,) bool
       n_arc (N,) long   number of arc segments
+      n_changes (N,) long  number of speed-change events (speed_change_profile; 0 unless change_prob > 0)
     """
     n = set_pos.shape[0]
     t = params.tries
@@ -262,6 +353,13 @@ def sample_motion_chunks(
     # --- speed: smooth window (quintic ramps from and back to rest), peak capped by the acceleration limit ---
     up = _uniform(params.ramp_up, m, dev, generator) * total
     down = _uniform(params.ramp_down, m, dev, generator) * total
+    if params.change_prob > 0 and params.change_max > 0:
+        # candidates for speed changes draw shorter start / end ramps (never below the shortest ones), so that the
+        # stretch between them has room for the events; the rest keep v4.1's ramps
+        cand = torch.rand(m, device=dev, generator=generator) < params.change_prob
+        scale = params.change_ramp_scale
+        up = torch.where(cand, torch.maximum(up * scale, params.ramp_up[0] * total), up)
+        down = torch.where(cand, torch.maximum(down * scale, params.ramp_down[0] * total), down)
     peak = _uniform(params.peak_frac, m, dev, generator) * params.v_max
     if params.abrupt_frac > 0:
         shortest = _SMOOTHSTEP_SSP_MAX * peak * peak / params.a_max  # ramp length at which S S' peaks at a_max
@@ -276,6 +374,13 @@ def sample_motion_chunks(
         (total.unsqueeze(1) - s) / down.unsqueeze(1).clamp(min=1e-9)
     )
     v = peak.unsqueeze(1) * window
+    n_changes = torch.zeros(m, dtype=torch.long, device=dev)
+    if params.change_prob > 0 and params.change_max > 0:
+        # events only for the candidates above (prob 1 here: the share was drawn there)
+        cp = TrajParams(**{**params.__dict__, "change_prob": 1.0})
+        g_sp, n_changes = speed_change_profile(s, up, total - down, peak, cp, generator)
+        n_changes = torch.where(cand, n_changes, torch.zeros_like(n_changes))
+        v = v * torch.where(cand.unsqueeze(1), g_sp, torch.ones_like(g_sp))
     valid = k <= n_wp.unsqueeze(1).float()
     v = torch.where(valid, v, torch.zeros_like(v))
     v[rows[:, 0], n_wp - 1] = 0.0  # end stop
@@ -315,6 +420,7 @@ def sample_motion_chunks(
         length=total[pick],
         is_down=is_down[pick],
         n_arc=n_arc[pick],
+        n_changes=n_changes[pick],
     )
 
 
@@ -519,6 +625,21 @@ def interpolate_reference(k: Tensor, f: Tensor, seg_dt: Tensor, start_pos: Tenso
     vn = vel.norm(dim=-1, keepdim=True)
     tan = torch.where(vn > 1e-4, vel / vn.clamp(min=1e-4), chord)
     return dict(pos=p0 + (p1 - p0) * gu, quat=quat_slerp_xyzw(q0, q1, g), head=head, vel=vel, tan=tan, k=k)
+
+
+def phase_window(a_ref: Tensor, is_move: Tensor, since: Tensor, last: Tensor, accel: float, settle_steps: int):
+    """One control step of the v4.2 phase weighting (README section 31), per env.
+
+    transient: moving and |a_ref| > accel (the reference accelerates or decelerates along the path).
+    since: control steps since the last transient step of the block (0 on one; counts moving steps only; the caller
+    sets it large at a block start). last: sign of that phase (+1 accelerating, -1 decelerating, 0 none yet).
+    settle: moving, not transient, after a transient phase of this block, at most settle_steps steps after it.
+    Returns (transient, settle, since, last)."""
+    transient = is_move & (a_ref.abs() > accel)
+    last = torch.where(transient, torch.sign(a_ref).long(), last)
+    since = torch.where(transient, torch.zeros_like(since), since + is_move.long())
+    settle = is_move & ~transient & (last != 0) & (since <= settle_steps)
+    return transient, settle, since, last
 
 
 def draw_block_levels(n: int, level_max: float, device, grid: float = 0.1,

@@ -390,6 +390,137 @@ def test_scheduled_curriculum():
     assert abs(t.level - 0.75) < 1e-9
 
 
+def test_phase_window():
+    """Phase weighting: transient steps, then settle_steps settle steps; nothing before the first transient of a block;
+    hold steps neither count nor advance the window; the sign of the last phase is kept."""
+    a = [0.0, 0.5, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, -3.0, 0.0, 0.0, 0.0]
+    mv = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1]
+    since = torch.full((1,), 1 << 20, dtype=torch.long)
+    last = torch.zeros(1, dtype=torch.long)
+    tr, st, ls = [], [], []
+    for ai, mi in zip(a, mv):
+        t_, s_, since, last = tg.phase_window(torch.tensor([ai]), torch.tensor([bool(mi)]), since, last, 1.0, 2)
+        tr.append(int(bool(t_[0])))
+        st.append(int(bool(s_[0])))
+        ls.append(int(last[0]))
+    assert tr == [0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0], tr
+    assert st == [0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0], st  # step 5 holds: not counted, window continues after it
+    assert ls == [0, 0, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1], ls
+
+
+def _v42_params(level, **kw):
+    """Sampler settings of trajectory.yaml + trajectory_v42.yaml at a level (README section 31)."""
+    def lerp(a, b):
+        return a + (b - a) * level
+    d = dict(v_max=lerp(0.3, 0.4), bend_deg=lerp(0.0, 90.0), rot_max_deg=lerp(0.0, 150.0),
+             n_seg_max=int(round(lerp(1, 6))), cone_deg=lerp(30.0, 180.0), p_arc=lerp(0.0, 0.4),
+             arc_max_deg=lerp(0.0, 180.0), a_max=lerp(3.0, 6.0), abrupt_frac=lerp(0.0, 0.5),
+             ramp_up=(lerp(0.15, 0.05), 0.6), ramp_down=(lerp(0.15, 0.05), 0.4), spacing=0.0075, k_max=192,
+             down_frac=0.5, tries=16, change_prob=lerp(0.5, 0.75), change_max=int(round(lerp(2, 4))),
+             near_stop_frac=lerp(0.15, 0.35))
+    d.update(kw)
+    return tg.TrajParams(**d)
+
+
+def _schedule(out, f):
+    """Waypoint speeds, times, arc lengths and counts of the feasible blocks."""
+    nw = out["n_wp"][f]
+    sp = out["wp_vel"][f].norm(dim=-1)
+    S = out["wp_s"][f]
+    t = tg.waypoint_times(S, out["wp_vel"][f], nw)
+    return sp, t, S, nw
+
+
+def test_speed_change_profile():
+    """speed_change_profile on a straight stretch: g = 1 before the first event, in (0, 1], every transition within
+    a_max (|d(v^2)/ds| <= 2 a_max), dips reach the near-stop speed, events only where there is room."""
+    m = 3000
+    g = torch.Generator().manual_seed(5)
+    s = torch.linspace(0.0, 0.8, 1601).unsqueeze(0).expand(m, 1601).clone()
+    start = torch.full((m,), 0.1)
+    end = 0.1 + 0.6 * torch.rand(m, generator=g)
+    peak = 0.2 + 0.2 * torch.rand(m, generator=g)
+    for a_max, abrupt in ((3.0, 0.0), (6.0, 1.0)):
+        P = tg.TrajParams(v_max=0.4, bend_deg=0, rot_max_deg=0, n_seg_max=1, cone_deg=30, a_max=a_max,
+                          abrupt_frac=abrupt, change_prob=1.0, change_max=3, near_stop_frac=0.5)
+        gs, n_ev = tg.speed_change_profile(s, start, end, peak, P, generator=g)
+        assert float(gs.min()) > 0.0 and float(gs.max()) <= 1.0 + 1e-6
+        before = s < start.unsqueeze(1)
+        assert bool(((gs - 1.0).abs() < 1e-6)[before].all())
+        after = s > end.unsqueeze(1)
+        assert bool(((gs - gs[:, -1:]).abs() < 1e-5)[after].all())  # constant after the last event
+        v = gs * peak.unsqueeze(1)
+        dv2 = (v[:, 1:] ** 2 - v[:, :-1] ** 2).abs()
+        ds = s[:, 1:] - s[:, :-1]
+        assert bool((dv2 <= 2 * a_max * ds * 1.02 + 1e-6).all()), float((dv2 / (2 * ds)).max())
+        room = torch.floor((end - start) / P.change_min_part).long()
+        assert bool((n_ev <= torch.minimum(room, torch.full_like(room, 3))).all()) and float((n_ev > 0).float().mean()) > 0.9
+        near_stop = (v.min(dim=1).values < 0.0801) & (n_ev > 0)
+        assert float(near_stop.float().mean()) > 0.2, float(near_stop.float().mean())
+        changed = ((gs - 1.0).abs() > 1e-3).any(dim=1)
+        assert bool((changed <= (n_ev > 0)).all())
+        print(f"    a_max {a_max:.0f} abrupt {abrupt:.0f}: events/stretch {float(n_ev.float().mean()):.2f}, blocks with a "
+              f"near stop {float(near_stop.float().mean()):.2f}, max d(v^2)/(2 ds) {float((dv2 / (2 * ds)).max()):.2f}")
+
+
+def test_speed_changes_in_blocks():
+    """v4.2 blocks: still within v_max and a_max between waypoints, at rest at the end, feasible as often as before;
+    a good share has events, some with near stops; the schedule (waypoint_times) has more accelerating /
+    decelerating time, and at level 0 off (change_prob 0) the sampler is v4.1's."""
+    for level in (0.0, 1.0):
+        g, pos, q, off, axis, sym = _inputs(n=1500, seed=21)
+        P = _v42_params(level)
+        out = tg.sample_motion_chunks(pos, q, off, axis, sym, VMIN, VMAX, P, generator=g)
+        f = out["feasible"]
+        g0, pos0, q0, off0, axis0, sym0 = _inputs(n=1500, seed=21)
+        P0 = _v42_params(level, change_prob=0.0)
+        out0 = tg.sample_motion_chunks(pos0, q0, off0, axis0, sym0, VMIN, VMAX, P0, generator=g0)
+        f0 = out0["feasible"]
+        assert float(f.float().mean()) > float(f0.float().mean()) - 0.05, (f.float().mean(), f0.float().mean())
+        sp, t, S, nw = _schedule(out, f)
+        m = sp.shape[0]
+        rows = torch.arange(m)
+        assert float(sp.max()) <= P.v_max + 1e-4 and float(sp[rows, nw - 1].max()) < 1e-6
+        dv2 = (sp[:, 1:] ** 2 - sp[:, :-1] ** 2).abs()
+        ds = S[:, 1:] - S[:, :-1]
+        assert bool((dv2 <= 2 * P.a_max * ds * 1.05 + 1e-4).all()), float((dv2 - 2 * P.a_max * ds).max())
+        assert bool((t[:, 1:] >= t[:, :-1] - 1e-9).all()) and bool(torch.isfinite(t).all())
+        T = t[rows, nw - 1]
+        nc = out["n_changes"][f]
+        has = float((nc > 0).float().mean())
+        assert has > 0.5 * P.change_prob, has
+        # stop and go: a waypoint below 0.085 m/s with one faster than 0.15 m/s before it and one after it
+        k = torch.arange(sp.shape[1]).unsqueeze(0)
+        valid = k < nw.unsqueeze(1)
+        fast = (sp > 0.15) & valid
+        big = sp.shape[1] + 1
+        first_fast = torch.where(fast.any(1), fast.float().argmax(1), torch.full((m,), big))
+        last_fast = torch.where(fast.any(1), (k * fast.long()).max(1).values, torch.full((m,), -1))
+        dip = (sp < 0.085) & valid & (k > first_fast.unsqueeze(1)) & (k < last_fast.unsqueeze(1))
+        frac_dip = float(dip.any(1).float().mean())
+
+        def transient_share(sp_, t_, nw_):
+            dv = sp_[:, 1:] - sp_[:, :-1]
+            dt = (t_[:, 1:] - t_[:, :-1]).clamp(min=1e-6)
+            a = dv / dt
+            kk = torch.arange(1, sp_.shape[1]).unsqueeze(0)
+            ok = kk < nw_.unsqueeze(1)
+            return float((dt * ((a.abs() > 1.0) & ok).float()).sum() / (dt * ok.float()).sum())
+        sp0, t0, S0, nw0 = _schedule(out0, f0)
+        sh, sh0 = transient_share(sp, t, nw), transient_share(sp0, t0, nw0)
+        ev = nc > 0
+        sh_ev, sh_none = transient_share(sp[ev], t[ev], nw[ev]), transient_share(sp[~ev], t[~ev], nw[~ev])
+        assert sh_ev > sh_none + 0.01, (sh_ev, sh_none)
+        assert float(T.max()) < 40.0, float(T.max())
+        if level == 1.0:
+            assert frac_dip > 0.15, frac_dip
+        print(f"    level {level:.0f}: feasible {float(f.float().mean()):.2f} (without changes "
+              f"{float(f0.float().mean()):.2f}), blocks with events {has:.2f} ({float(nc.float().mean()):.2f} per block), "
+              f"stop-and-go {frac_dip:.2f}, time with |a| > 1 m/s^2 {sh:.3f} (blocks with events {sh_ev:.3f}, without "
+              f"{sh_none:.3f}; sampler without changes {sh0:.3f}), duration mean "
+              f"{float(T.mean()):.1f} s max {float(T.max()):.1f} s (without: mean {float(t0[torch.arange(len(nw0)), nw0 - 1].mean()):.1f} s)")
+
+
 if __name__ == "__main__":
     tests = [v for k_, v in sorted(globals().items()) if k_.startswith("test_")]
     for t in tests:
