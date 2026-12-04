@@ -5,6 +5,9 @@ of trajectory goals reached), but with the policy, run name and extra overrides 
 
 Velocity fine-tuned policies: pass --fixed-level <final vel/level of training> so the arm runs at the speed the policy
 was trained with. Fixed goal trajectories turn velocity goals off automatically (all goals static, v_g = 0).
+Trajectory / timed policies (v3, v4, v4.1; task SimToolRealTrajectory*): the level is frozen in
+task.env.trajectory.curriculum (their curriculum), chosen from the config's task_name; their arm speed (x3.45) is the
+same at every level, and with fixed goals every goal is a static goal (phase PLAIN, README section 30).
 
 Examples:
   python finetune_velocity/run_dextoolbench_eval.py --name pretrained --config pretrained_policy/config.yaml \
@@ -16,6 +19,7 @@ Examples:
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -41,6 +45,15 @@ TASKS = {
     "marker": ["draw_smile", "write_c"],
     "brush": ["sweep_forward", "sweep_right"],
 }
+
+
+def level_key(config: str) -> str:
+    """The curriculum that sets the policy's operating point: velocity policies (v1, v2) use task.env.velocity,
+    trajectory / timed policies (v3, v4, v4.1) task.env.trajectory."""
+    # task_name may be stored as ${task.name}, so look at every "name:" / "task_name:" that names a SimToolReal task
+    names = re.findall(r"^\s*(?:task_)?name:\s*['\"]?(SimToolReal\w*)", Path(config).read_text(), re.M)
+    return ("task.env.trajectory.curriculum.fixedLevel" if any(n.startswith("SimToolRealTrajectory") for n in names)
+            else "task.env.velocity.curriculum.fixedLevel")
 
 
 def summarize(run_dir: Path) -> str:
@@ -96,7 +109,7 @@ def main():
             "--downsample_factor", "1", "--policy_name", args.name,
         ]
         if args.fixed_level is not None:
-            cmd += ["--extra_overrides", f"task.env.velocity.curriculum.fixedLevel={args.fixed_level}"]
+            cmd += ["--extra_overrides", f"{level_key(args.config)}={args.fixed_level}"]
         t0 = time.time()
         print(f"[{i + 1}/{len(pairs)}] {cat}/{obj}/{task}", flush=True)
         r = subprocess.run(cmd)
