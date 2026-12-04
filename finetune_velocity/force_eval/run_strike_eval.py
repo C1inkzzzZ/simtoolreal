@@ -67,6 +67,15 @@ def timed_reference(tr: dict) -> dict:
             "wp_time": ((idx - first) * tr["dt"]).tolist(), "contact_time": float(tr["hit_idx"] - first) * tr["dt"]}
 
 
+def first_episode_end(prog: np.ndarray, successes: np.ndarray) -> int:
+    """Number of recorded steps in the first episode. The env sets progress_buf to 0 at every reached goal (a per-goal
+    timeout, SimToolReal._compute_resets) and at an episode reset; only the latter also resets the success count
+    (successes drop, or stay at 0). So a progress drop without a new success ends the episode."""
+    drop = (np.diff(prog) < 0) & (np.diff(successes) <= 0)
+    k = np.where(drop)[0]
+    return int(k[0]) + 1 if len(k) else len(prog)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
@@ -172,7 +181,8 @@ def main():
         rec["progress"].append(env.progress_buf.clone())
         if (t + 1) % 300 == 0:
             print(f"[strike eval] step {t + 1}/{T} ({time.time() - t0:.0f} s), started "
-                  f"{rec['started'][-1].float().mean():.2f}", flush=True)
+                  f"{rec['started'][-1].float().mean():.2f}, goals reached (mean) "
+                  f"{rec['goal_i'][-1].float().mean():.1f}", flush=True)
     x = torch.stack(rec["x"], 1).cpu().numpy()  # (n, T)
     obj = torch.stack(rec["obj"], 1).cpu().numpy()  # (n, T, 13)
     started = torch.stack(rec["started"], 1).cpu().numpy()
@@ -190,8 +200,7 @@ def main():
         rf = R @ face_l
         face = obj[i, :, :3] + rf
         vface = obj[i, :, 7:10] + np.cross(obj[i, :, 10:13], rf)
-        reset = np.where(np.diff(prog[i]) < 0)[0]
-        t_end = int(reset[0]) + 1 if len(reset) else T  # only the first episode
+        t_end = first_episode_end(prog[i], goal_i[i])  # only the first episode
         s_idx = np.where(started[i, :t_end])[0]
         r["started"] = bool(len(s_idx))
         r["lifted"] = bool(lifted[i, :t_end].any())
