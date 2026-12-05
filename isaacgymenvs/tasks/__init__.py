@@ -31,6 +31,7 @@ from .simtoolreal.velocity_env import SimToolRealVelocity
 from .simtoolreal.trajectory_env import SimToolRealTrajectory
 from .simtoolreal.timed_trajectory_env import SimToolRealTrajectoryTimed
 from .simtoolreal.strike_eval_env import SimToolRealStrikeEval, SimToolRealTrajectoryTimedStrikeEval
+from .simtoolreal.oracle_env import SimToolRealTrajectoryTimedOracle
 
 # Mappings from strings to environments
 isaacgym_task_map = {
@@ -41,4 +42,6 @@ isaacgym_task_map = {
     # force-task evaluation only (finetune_velocity/force_eval, README section 29)
     "SimToolRealStrikeEval": SimToolRealStrikeEval,
     "SimToolRealTrajectoryTimedStrikeEval": SimToolRealTrajectoryTimedStrikeEval,
+    # actuation-limit test only (scripted arm, play; README section 32)
+    "SimToolRealTrajectoryTimedOracle": SimToolRealTrajectoryTimedOracle,
 }

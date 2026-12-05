@@ -13,7 +13,8 @@ given velocity.
 > random trajectories with a velocity at every waypoint: design in section 14, environment in section 15, smoke tests
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
 > v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run; section 26 its results; section 27 v4.1, the scheduled curriculum; sections 28-30 its results, the force evaluation and DexToolBench;
-> section 31 v4.2, phase weighting, speed changes inside blocks and less arm exploration (current).**
+> section 31 v4.2, phase weighting, speed changes inside blocks and less arm exploration; section 32 the
+> actuation-limit test with a scripted arm (current).**
 
 
 ### Overview of everything tried so far (details in the sections named)
@@ -37,7 +38,8 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
-| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. **Control run (v4.1, same MIG fine-tune) next** | 31–31.2 |
+| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. Control run postponed | 31–31.2 |
+| Actuation-limit test | v4.1 at level 1 with the arm replaced by a scripted controller that knows the reference (16 settings) while moving: can any arm command stop much better than 0.139 m/s? | **Job 13 to run** | 32 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2405,3 +2407,41 @@ override lines). Deterministic play at level 1, 22 min each (v4.1 and the full p
 level grid 0.1): v4.1 itself fine-tuned for 2000 more epochs on the MIG slice. If it loses robustness like the four
 runs above, the loss is the MIG fine-tuning, and the pilots can only be compared with each other (an A100 run
 decides); if it keeps v4.1's numbers, the v4.2 changes together cost robustness.
+
+## 32. Actuation-limit test: how well can any arm command stop? (job 13)
+
+**Why.** Every training change so far moved the decelerating error at level 1 by a few hundredths at most (v4 → v4.2:
+0.14 → 0.13 m/s). Either the policy has not learnt what the arm could do, or the arm cannot do much better: its joint
+targets move at most ~0.52 rad/s (armMovingAverage 0.1 × dofSpeedScale 1.5 × armSpeedMult 3.45; 20-35% of the arm
+actions sit at that limit while moving) and the joints follow their targets through PD drives, with a lag. The test
+separates the two by replacing the policy's arm with a controller that cannot be wrong about the reference.
+
+**The scripted arm** (`isaacgymenvs/tasks/simtoolreal/oracle_control.py`, task `SimToolRealTrajectoryTimedOracle` in
+`oracle_env.py`, play only). While a block moves, the arm's 7 actions come from a controller that knows the reference:
+commanded head twist = reference velocity (optionally taken a few steps ahead) + gain × position error, and reference
+angular velocity + gain × orientation error; joint velocities from the arm's Jacobian (Isaac Gym's, link 7, moved to
+the head point; damped least squares); then the same action pipeline as the policy's (actions clipped to [-1, 1]).
+Two ways to turn joint velocities into actions:
+
+- *rate*: the targets move at the commanded joint velocity (what the policy's action means);
+- *lead T*: the targets are put T seconds ahead of the joints along the commanded velocity, so the drives pull the
+  joints at that velocity; to stop, the targets are pulled back onto the joints as fast as the rate limit allows.
+
+The hand keeps the policy's actions (it holds the tool), and outside the moving phase the policy drives the arm as
+usual. The envs form 17 groups: group 0 is v4.1 itself (the matched baseline), groups 1-16 the controller with mode
+rate / lead 0.05 / 0.10 / 0.20 s × feed-forward lead 0 / 5 steps × gain 5 / 15 1/s. Per group the same statistics as
+the task's own (phases by the reference's acceleration, |dv| with the 3-step head velocity), plus how often the arm
+actions sit at ±1 while decelerating.
+
+**Reading it.** v4.1 at level 1 on v4.1's blocks has decelerating |dv| 0.139 m/s (accelerating / steady 0.072). If the
+best scripted setting stops much better (e.g. ≤ 0.07) the limit is the policy, and training changes can still pay; if
+it also stays near 0.12-0.14 with its actions at ±1 while decelerating, the arm's rate limit and drives set the floor,
+and the levers are the control settings (armSpeedMult, the rate limit, drive gains) or the reference's a_max, not the
+training. A scripted controller is a lower bound on what is possible only for this family of controllers, so a poor
+result is strong evidence for the limit only together with saturated actions.
+
+```bash
+sbatch finetune_velocity/slurm/13_oracle_mig.sbatch      # tests, 55 min of play, the last [oracle] table
+```
+CPU tests: `python finetune_velocity/tests/test_oracle.py` (Jacobian at the head point, damped least squares,
+orientation error, the two action modes, groups).
