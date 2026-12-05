@@ -26,6 +26,7 @@ from isaacgymenvs.tasks.simtoolreal.oracle_control import (
 )
 from isaacgymenvs.tasks.simtoolreal.timed_trajectory_env import SimToolRealTrajectoryTimed
 from isaacgymenvs.tasks.simtoolreal.trajectory_env import MOVE
+from isaacgymenvs.tasks.simtoolreal.trajectory_goals import velocity_window_centre
 
 ACC = ["blocks", "lost", "n_move", "sum_d", "n_acc", "s_acc", "n_std", "s_std", "n_dec", "s_dec", "sat_dec",
        "absa_dec", "sat_move"]
@@ -97,7 +98,8 @@ class SimToolRealTrajectoryTimedOracle(SimToolRealTrajectoryTimed):
         tau = self._tau()
         tan = self._ref(tau)["tan"]
         a_ref = ((self._ref(tau + dt)["vel"] - self._ref((tau - dt).clamp(min=0.0))["vel"]) * tan).sum(-1) / (2 * dt)
-        tau_v = (self.traj_clock.float() - 0.5 * (self.traj_vel_window - 1)).clamp(min=0.0) * dt
+        centre = velocity_window_centre(self._head_hist_n, self.traj_vel_window, self.tm_legacy_centre)
+        tau_v = (self.traj_clock.float() - centre).clamp(min=0.0) * dt
         dv = (self.head_vel - self._ref(tau_v)["vel"]).norm(dim=-1)
         kp_dist = (self.keypoints_max_dist_fixed_size if self.cfg["env"]["fixedSizeKeypointReward"]
                    else self.keypoints_max_dist)

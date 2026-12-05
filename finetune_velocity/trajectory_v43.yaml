@@ -1,0 +1,15 @@
+# v4.3 (README section 33): merged over trajectory.yaml by launch_from_pretrained.py --trajectory-config.
+# Start from v4.1 (runs/52_v41_a100, epoch 2250). Both changes raise the learning signal of level-1 tracking, mainly
+# while the reference speeds up or slows down; none of v4.2's other changes (speed changes, arm sigma, level grid).
+# The velocity-window timing fix (README 32.1) is in trajectory.yaml and applies to every run, the control included.
+
+timed:
+  wideShare: 0.5            # half of each tracking kernel stays wide at every level (level 0's sigmaPos 0.05 m,
+  sigmaPosWide: 0.05        # sigmaV 0.5): at level 1 improving the decelerating error 0.14 -> 0.10 m/s then gains
+  sigmaVWide: 0.5           # 0.062 of the maximum velocity reward per step instead of 0.021 (x3), cruising x1.5
+  phaseWeight: 5.0          # accelerating / decelerating steps and 0.15 s after them pay 5 x (v4.2; it gave the only
+  phaseAccel: 1.0           # gain in the MIG pilots, 0.139 -> 0.130); with the wide kernels the decelerating steps'
+  settleSteps: 9            # signal is ~15 x v4.1's
+
+curriculum:
+  initLevel: 1.0            # v4.1 already reached L_max 1 (blocks still draw their level in [0, 1])

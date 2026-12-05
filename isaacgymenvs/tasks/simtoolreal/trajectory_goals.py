@@ -627,6 +627,28 @@ def interpolate_reference(k: Tensor, f: Tensor, seg_dt: Tensor, start_pos: Tenso
     return dict(pos=p0 + (p1 - p0) * gu, quat=quat_slerp_xyzw(q0, q1, g), head=head, vel=vel, tan=tan, k=k)
 
 
+def velocity_window_centre(hist_n: Tensor, window: int, legacy: bool = False) -> Tensor:
+    """Control steps back from now at which windowed_velocity's estimate is centred, per env (float).
+
+    windowed_velocity averages over the last k_eff = min(hist_n - 1, window) steps, (p_t - p_{t-k}) / (k dt): that is the
+    velocity k_eff / 2 steps ago (exactly, for constant acceleration). legacy: the v3.1-v4.2 value 0.5 (window - 1),
+    half a step too recent, which charges a perfect follower a dt / 2 whenever the reference accelerates (README 32.1).
+    With no history (k_eff 0) the analytic velocity of now is used: 0."""
+    if legacy:
+        return torch.full(hist_n.shape, 0.5 * (window - 1), device=hist_n.device)
+    return 0.5 * (hist_n - 1).clamp(min=0, max=window).float()
+
+
+def tracking_kernel(err: Tensor, scale: Tensor, scale_wide: float, wide_share: float) -> Tuple[Tensor, Tensor]:
+    """Tracking quality in (0, 1] and its narrow part: (1 - s) exp(-err / scale) + s exp(-err / scale_wide), s =
+    wide_share. The narrow kernel's scale follows the block level (down to the success thresholds at level 1); the wide
+    one keeps a slope where the narrow one is flat (v4.3, README section 33). wide_share 0: the narrow kernel alone."""
+    narrow = torch.exp(-err / scale)
+    if wide_share <= 0:
+        return narrow, narrow
+    return (1.0 - wide_share) * narrow + wide_share * torch.exp(-err / scale_wide), narrow
+
+
 def phase_window(a_ref: Tensor, is_move: Tensor, since: Tensor, last: Tensor, accel: float, settle_steps: int):
     """One control step of the v4.2 phase weighting (README section 31), per env.
 

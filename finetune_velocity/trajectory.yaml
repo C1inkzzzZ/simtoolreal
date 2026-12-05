@@ -37,6 +37,13 @@ timed:
   sigmaV: [0.5, 0.15]        # fraction of the reference speed (Leo: 0.5)
   epsKp: [0.06, 0.01]        # tracking success: keypoint distance <= epsKp ...
   epsV: [0.4, 0.15]          # ... and |v - v_ref| < epsV max(|v_ref|, vFloor)
+  # v4.2 / v4.3 (README sections 31, 33); all off here, so v4.1 trains as before
+  phaseWeight: 1.0           # weight of accelerating / decelerating steps and the settle window after them
+  wideShare: 0.0             # tracking kernels: (1 - wideShare) x narrow (sigmaPos / sigmaV above) + wideShare x wide
+  sigmaPosWide: 0.05         # m, wide position kernel (= level 0's sigmaPos)
+  sigmaVWide: 0.5            # wide velocity kernel (= level 0's sigmaV)
+  legacyVelCentre: false     # true: compare the windowed head velocity with v_ref half a step too recently (v3.1-v4.2;
+                             # README 32.1). false: at the window's true centre, for every policy evaluated
 # sampler constants (trajectory_goals.TrajParams)
 spacing: 0.0075             # m between waypoints (was 0.03). The waypoints cap the realised acceleration at about
                             # v^2 / (2 spacing): with 3 cm, abrupt ramps only reached ~2.4 m/s^2 (median max

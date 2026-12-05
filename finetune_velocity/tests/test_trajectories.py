@@ -408,6 +408,44 @@ def test_phase_window():
     assert ls == [0, 0, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1], ls
 
 
+def test_velocity_window_centre():
+    """windowed_velocity over constant acceleration equals the velocity velocity_window_centre steps back, for the full
+    window and the shortened one after a reset; the legacy centre is off by a dt / 2."""
+    dt, acc, v0, W = 1 / 60, -6.0, 0.4, 3
+    hist = torch.zeros(1, W + 2, 3)
+    hist_n = torch.zeros(1, dtype=torch.long)
+    for k in range(8):
+        t = k * dt
+        p = torch.tensor([[v0 * t + 0.5 * acc * t * t, 0.0, 0.0]])
+        hist, hist_n = tg.push_head_history(hist, hist_n, p)
+        v = tg.windowed_velocity(hist, hist_n, W, dt, torch.tensor([[v0 + acc * t, 0.0, 0.0]]))
+        c = tg.velocity_window_centre(hist_n, W)
+        assert abs(float(v[0, 0]) - (v0 + acc * (t - float(c[0]) * dt))) < 1e-5, (k, float(v[0, 0]), float(c[0]))
+        if k >= W:
+            cl = tg.velocity_window_centre(hist_n, W, legacy=True)
+            err = abs(float(v[0, 0]) - (v0 + acc * (t - float(cl[0]) * dt)))
+            assert abs(err - abs(acc) * dt / 2) < 1e-5, err
+
+
+def test_tracking_kernel():
+    """wide share 0 is the narrow kernel; 0.5 mixes. At v4.1's level-1 errors the mixed kernel's slope is larger: a
+    little for the position (2.7 cm against sigmaPos 0.01, wide 0.05: x 1.4), much for the decelerating velocity error
+    (0.14 m/s against 0.15 x 0.15 m/s, wide 0.5 x 0.15: x 12)."""
+    h = 1e-4
+    for err, scale, wide, lo, hi in ((0.027, 0.01, 0.05, 1.2, 2.0), (0.14 / 0.15, 0.15, 0.5, 8.0, 30.0)):
+        e = torch.tensor([0.0, err])
+        s = torch.tensor([scale, scale])
+        q0, n0 = tg.tracking_kernel(e, s, wide, 0.0)
+        assert torch.allclose(q0, torch.exp(-e / s)) and torch.allclose(q0, n0)
+        q, n = tg.tracking_kernel(e, s, wide, 0.5)
+        assert torch.allclose(n, n0) and abs(float(q[0]) - 1.0) < 1e-6
+        assert torch.allclose(q, 0.5 * n0 + 0.5 * torch.exp(-e / wide))
+        slope_n = (tg.tracking_kernel(e + h, s, wide, 0.0)[0] - q0) / h
+        slope_m = (tg.tracking_kernel(e + h, s, wide, 0.5)[0] - q) / h
+        ratio = abs(float(slope_m[1]) / float(slope_n[1]))
+        assert lo < ratio < hi, (err, ratio)
+
+
 def _v42_params(level, **kw):
     """Sampler settings of trajectory.yaml + trajectory_v42.yaml at a level (README section 31)."""
     def lerp(a, b):

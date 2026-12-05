@@ -1,0 +1,6 @@
+# Control run for v4.3 (README section 33): v4.1 continued from epoch 2250 for as long as v4.3, with the same start
+# level and the velocity-window timing fix, and nothing else changed. v4.3 minus this run = the effect of v4.3's
+# reward changes, separated from the effect of more training.
+
+curriculum:
+  initLevel: 1.0

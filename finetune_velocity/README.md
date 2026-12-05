@@ -14,7 +14,7 @@ given velocity.
 > and fixes in section 16, settings guide in section 17, start-model choice in section 18. **Section 19 summarizes the
 > v3 main run and the evaluation plan; section 20 has the v3 results; sections 21–22 the official setup and what play runs showed; section 23 the current version, v4 (time-indexed reference); section 24 smoke stage 1; section 25 the bounds-loss fix and the main v4 run; section 26 its results; section 27 v4.1, the scheduled curriculum; sections 28-30 its results, the force evaluation and DexToolBench;
 > section 31 v4.2, phase weighting, speed changes inside blocks and less arm exploration; section 32 the
-> actuation-limit test with a scripted arm (current).**
+> actuation-limit test and an offline review; section 33 v4.3 and its control run (current).**
 
 
 ### Overview of everything tried so far (details in the sections named)
@@ -40,6 +40,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
 | v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. Control run postponed | 31–31.2 |
 | Actuation-limit test | v4.1 at level 1 with the arm replaced by a scripted controller that knows the reference (16 settings) while moving: can any arm command stop much better than 0.139 m/s? | Job 13: the scripted arm could not even cruise (inconclusive). Offline review: the arm could track level 1 far better (floor ~0.01 m/s vs 0.14); the level-1 reward kernels (σ annealed to the success thresholds) are flat over the policy's errors; half-step timing error in the velocity comparison | 32–32.1 |
+| v4.3 | From v4.1: wide + narrow tracking kernels (the wide half keeps paying for improvement at level 1), phase weighting 5 ×, the timing fix; against a control run (v4.1 continued as long, timing fix only) | **Smoke test (job 14) to run**, then both on the A100 | 33 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -105,7 +106,7 @@ grep -E "^override|SCHEDULED" logs/traj_ft_<job id>.out        # after ~15 min (
 for L in 1.0 0.0; do sbatch --export=ALL,NAME=<name>_L${L},CKPT=<checkpoint>,NODR=1,LEVEL=${L} finetune_velocity/slurm/8_play_traj_mig.sbatch; done
 python finetune_velocity/tools/summarize_play.py <job id 1> <job id 2>   # means over the play logs
 python finetune_velocity/tools/summarize_tb.py <run name>                # training curves in 8 segments
-python finetune_velocity/tests/test_trajectories.py                      # CPU tests (18)
+python finetune_velocity/tests/test_trajectories.py                      # CPU tests (20)
 # v4.2 pilot: tests, 2000 epochs from v4.1, play at level 1 against v4.1 (sec. 31)
 sbatch --export=ALL,NAME=60_v42_pilot finetune_velocity/slurm/12_pilot_v42_mig.sbatch
 # v4.2 A100 run
@@ -2468,21 +2469,63 @@ what the arm can do when stopping. The reasons, and what does limit level 1, wer
    at the limit while decelerating: stopping needs the target pulled back early and hard, shaped to the arm's ringing,
    but it is possible. The model ignores coupling between joints, gravity changes and turning, so the real floor is
    higher, but not by a factor of 10-20. The braking test proposed after job 13 is therefore not needed.
-3. **The level-1 reward has almost no slope where the errors are** (`timing_bias.py`). The velocity reward is
-   exp(-|dv| / (σv max(|v_ref|, 0.1))) with σv annealed to 0.15 at level 1 (Leo's success threshold, used as the
-   kernel width), so the tolerance while decelerating is ~0.03 m/s. At v4.1's 0.14 m/s the decelerating steps earn
-   0.018 of the maximum, at 0.10 m/s 0.048, and cruising at 0.07 m/s 0.07: improving from 0.14 to 0.10 is worth almost
-   nothing, which is why weighting those steps 5 × gained only 0.01 m/s (31.2). Position: σpos 0.01 m against d
-   ~2.7 cm (0.07 of the maximum). At level 0 (σv 0.5, σpos 0.05) the same errors earn 0.2-0.4, and there the policy
-   learnt well (|dv| 0.044 / 0.034 / 0.052).
+3. **The level-1 velocity reward pays little for improving where the errors are** (`timing_bias.py`). The velocity
+   reward is exp(-|dv| / (σv max(|v_ref|, 0.1))) with σv annealed to 0.15 at level 1 (Leo's success threshold, used
+   as the kernel width), so the tolerance while decelerating is ~0.03 m/s. Improving the decelerating error from 0.14
+   to 0.10 m/s raises it from 0.011 to 0.033 of the maximum per step (+0.021); with level 0's σv 0.5 the same
+   improvement is worth +0.103; cruising 0.072 → 0.05 m/s: +0.061 against +0.121. The position kernel is less
+   affected: at d 2.7 cm σpos 0.01 m still has a slope (6.7 per m against 11.6 with 0.05). Note: v4.2's phase weighting
+   (5 ×) already multiplied the decelerating steps' gain by 5, more than a wide kernel would, and gained 0.01 m/s in
+   a 2000-epoch MIG pilot; that pilot is ~60 A100 epochs of data (768 envs against 24576), too little to say whether
+   either works at scale (sec. 25: 1-h pilots never showed learning).
 4. **Half a control step of timing error in the velocity comparison.** The head velocity is (p_t - p_{t-3}) / 3 dt,
    centred 1.5 steps back, but it is compared with v_ref at `tau_v = clock - 0.5 (velWindow - 1)` = 1 step back. A
    perfect follower is charged a dt / 2: 0.015 m/s on average while accelerating or decelerating at level 1 (up to
    0.05 at 6 m/s²), which costs it 40% of the velocity reward there, and the reward favours leading the reference by
    half a step. Small next to 0.14, but wrong; the fix is `tau_v = clock - 0.5 velWindow`.
 
-**What this means.** The weak stops at level 1 are a training-signal problem, not the arm: the reward kernels were
-tightened to the success thresholds, so at level 1 the reward is flat over the policy's actual errors. A fix would
-keep the reward kernels wide (or add a wide kernel to the narrow one) while the success thresholds and the curriculum
-stay as they are, plus the timing fix. Its effect can only be judged by an A100 run: MIG pilots were too small and
-confounded (31.1-31.2).
+**What this means.** The weak stops at level 1 are not the arm: they are a learning problem. Two causes fit the
+data: a weak learning signal (decelerating steps are 3% of the moving steps and, with the narrow kernels, pay little
+for improving) and too little training on level-1 blocks (v4.1 reached L_max 1 late in its run). Raising the signal
+(wide kernels, phase weighting) addresses the first; training longer at L_max 1 the second. Only A100 runs can tell
+them apart, with a control run that trains equally long without the reward changes (sec. 33).
+
+## 33. v4.3: a stronger learning signal at level 1, against a control run (smoke job 14, then two A100 runs)
+
+**Design** (`trajectory_v43.yaml`, from v4.1 epoch 2250, everything else as v4.1):
+1. **Wide + narrow tracking kernels** (`timed.wideShare` 0.5, `sigmaPosWide` 0.05 m, `sigmaVWide` 0.5):
+   q = 0.5 exp(-err / σ_level) + 0.5 exp(-err / σ_wide) for the position and the velocity term. The narrow half keeps
+   paying for precision as before (σ falls to the success thresholds at level 1); the wide half (level 0's widths, where
+   the policy learnt well) keeps paying for improvement where the narrow one pays little: decelerating 0.14 → 0.10 m/s
+   is worth +0.062 per step instead of +0.021 (× 3), cruising × 1.5 (32.1). `trajectory_goals.tracking_kernel`.
+2. **Phase weighting 5 ×** as in v4.2 (accelerating / decelerating steps and 0.15 s after them; the only change with a
+   gain in the MIG pilots). With both, a decelerating step's gain for that improvement is ~15 × v4.1's.
+3. **The velocity-window timing fix** (32.1, `trajectory_goals.velocity_window_centre`): the head velocity is compared
+   with v_ref at the window's true centre, k_eff / 2 steps back. It is the default in `trajectory.yaml` now
+   (`timed.legacyVelCentre: false`), so it applies to the control run and to every later evaluation, v4.1's included;
+   `legacyVelCentre: true` reproduces the old comparison.
+4. Not taken from v4.2: the speed changes inside blocks, the arm σ, the level grid (no effect, or a cost, in 31.2).
+   L_max starts at 1 (`curriculum.initLevel`), where v4.1 ended.
+
+**Control run** (`trajectory_v43_control.yaml`): v4.1 continued from the same checkpoint for as long, with the same
+start level and the timing fix, nothing else changed. v4.3 against the control separates the reward changes from the
+effect of more training at L_max 1 (the other explanation in 32.1).
+
+**Smoke test** (`slurm/14_smoke_v43_mig.sbatch`, MIG, ~40 min): the CPU tests (20: `test_velocity_window_centre`,
+`test_tracking_kernel` new), then 200 epochs from v4.1 with `trajectory_v43.yaml`, then checks: the settings the
+task printed (wide kernel share 0.5, phase weight 5, velocity window centre exact), errors, the first and last
+`[trajectory]` lines (they end with the narrow kernels' mean, `narrow q_pos ... q_v ...`; `q_pos` / `q_v` earlier in
+the line are the mixed kernels), NaN in the tracking reward, the checkpoints at epochs 100 and 200. It checks that the
+code runs, not learning.
+
+**A100 runs** (after the smoke test passes; both at once, 8 h each):
+```bash
+CK=runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+sbatch --export=ALL,NAME=66_v43_a100,CKPT=$CK,NODR=1,TRAJCFG=finetune_velocity/trajectory_v43.yaml,EXTRA=train.params.config.bounds_loss_coef=0.01 finetune_velocity/slurm/6_train_traj_a100.sbatch
+sbatch --export=ALL,NAME=67_v43_control,CKPT=$CK,NODR=1,TRAJCFG=finetune_velocity/trajectory_v43_control.yaml,EXTRA=train.params.config.bounds_loss_coef=0.01 finetune_velocity/slurm/6_train_traj_a100.sbatch
+```
+**How they are judged** (deterministic play at level 1 on v4.1's blocks, all three policies with the timing fix,
+compared at the same epoch): v4.3's decelerating |dv| at least 0.02 m/s below the control's, with the lost rate not
+more than 0.03 above it → the learning signal was the limit; both improve alike → it was training time at L_max 1;
+neither improves → the limit is elsewhere, and training changes stop here. Then DexToolBench and the strike
+evaluation for the better one.
