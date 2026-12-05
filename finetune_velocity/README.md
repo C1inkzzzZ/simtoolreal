@@ -37,7 +37,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
-| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. **Ablations running** (one change left out each) | 31–31.1 |
+| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. **Control run (v4.1, same MIG fine-tune) next** | 31–31.2 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2372,3 +2372,36 @@ training only (`EXTRA`); play always runs on the full v4.2 blocks, so the four r
 Reading them against the pilot: the change whose removal brings the lost rate on v4.2's blocks back near 0.28 caused
 the loss of robustness; the change whose removal takes the decelerating error on v4.1's blocks back to 0.139 gave
 the improvement.
+
+### 31.2 Ablation results (jobs 24423785-87) and the control run
+
+All three completed (2 h 17-24 min), tests passed, and each left out what it should (61: no arm-σ line; 62, 63: their
+override lines). Deterministic play at level 1, 22 min each (v4.1 and the full pilot from 31.1):
+
+| | v4.1 | v4.2 pilot (all) | 61 keep σ | 62 no weighting | 63 no speed changes |
+|---|---|---|---|---|---|
+| *v4.1's blocks:* decelerating \|dv\| (m/s) | 0.139 | 0.130 | 0.129 | **0.135** | 0.127 |
+| lost rate | 0.373 | 0.382 | 0.412 | 0.396 | 0.450 |
+| static success | 0.935 | 0.914 | 0.901 | 0.901 | 0.898 |
+| failed blocks | 10.0% | 11.5% | 14.5% | 14.3% | 15.6% |
+| accelerating / steady \|dv\| | 0.072 / 0.072 | 0.075 / 0.072 | 0.080 / 0.074 | 0.080 / 0.075 | 0.084 / 0.075 |
+| *v4.2's blocks:* decelerating \|dv\| | 0.110 | 0.109 | 0.108 | 0.118 | 0.117 |
+| lost rate | **0.283** | 0.359 | 0.379 | 0.341 | 0.368 |
+| static success | 0.932 | 0.899 | 0.884 | 0.911 | 0.907 |
+| failed blocks | 9.9% | 15.1% | 17.6% | 13.2% | 16.2% |
+
+1. **The small decelerating gain comes from the phase weighting**: without it the error on v4.1's blocks goes back to
+   0.135 (with it 0.127-0.130 in every run). It is small (about −0.01 m/s, target −0.04).
+2. **No single change explains the loss of robustness**: every run lost it, whichever change was left out (lost on
+   v4.2's blocks 0.34-0.38 against v4.1's 0.28; static success 0.88-0.91 against 0.93). Leaving the weighting out
+   loses the least (0.341, 0.911), leaving the arm σ at the checkpoint's value the most (0.379, 0.884), so neither
+   the lower σ nor the speed changes are the cause. The common part of all four runs is the MIG fine-tuning itself
+   (768 envs, a fresh optimizer and 20 critic-only epochs from an A100 checkpoint, 2000 epochs) and the level grid
+   0.25; v4.1's own MIG smoke test also lost robustness and recovered on the A100 (sec. 28).
+3. Differences of about 0.02 in lost rate are within the play noise (600-770 blocks per play), so the ranking
+   between the ablations is weak; the gap to v4.1 (0.06-0.10) is not.
+
+**Control run** `64_v41_control`: the same job with every v4.2 change off (v4.1's σ, phase weight 1, no speed changes,
+level grid 0.1): v4.1 itself fine-tuned for 2000 more epochs on the MIG slice. If it loses robustness like the four
+runs above, the loss is the MIG fine-tuning, and the pilots can only be compared with each other (an A100 run
+decides); if it keeps v4.1's numbers, the v4.2 changes together cost robustness.
