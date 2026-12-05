@@ -39,7 +39,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
 | v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. Control run postponed | 31–31.2 |
-| Actuation-limit test | v4.1 at level 1 with the arm replaced by a scripted controller that knows the reference (16 settings) while moving: can any arm command stop much better than 0.139 m/s? | **Job 13 to run** | 32 |
+| Actuation-limit test | v4.1 at level 1 with the arm replaced by a scripted controller that knows the reference (16 settings) while moving: can any arm command stop much better than 0.139 m/s? | Job 13: the scripted arm could not even cruise (inconclusive). Offline review: the arm could track level 1 far better (floor ~0.01 m/s vs 0.14); the level-1 reward kernels (σ annealed to the success thresholds) are flat over the policy's errors; half-step timing error in the velocity comparison | 32–32.1 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2445,3 +2445,44 @@ sbatch finetune_velocity/slurm/13_oracle_mig.sbatch      # tests, 55 min of play
 ```
 CPU tests: `python finetune_velocity/tests/test_oracle.py` (Jacobian at the head point, damped least squares,
 orientation error, the two action modes, groups).
+
+### 32.1 Result of job 13, and an offline review of what limits level 1
+
+**Job 13 (24427164) answered nothing about the arm.** Group 0 (v4.1 itself) reproduced its numbers (lost 0.38 per
+block, |dv| 0.074 / 0.071 / 0.135), but every scripted setting was far worse than the policy even when cruising (lost
+0.75-0.83 per block, steady |dv| 0.14-0.44, decelerating 0.23-0.48), worse with higher gain and longer lead: a
+feedback controller without a model of the drives oscillates. It also clipped each joint's action separately, which
+turns the commanded direction whenever one joint hits its limit. A controller that cannot cruise says nothing about
+what the arm can do when stopping. The reasons, and what does limit level 1, were then checked offline (no simulator,
+`finetune_velocity/tools/`):
+
+1. **The arm's dynamics** (`arm_inertia.py`: URDF, the env's default arm pose, the 0.33 kg hammer; drive gains from
+   `utils.populate_dof_properties`). The shoulder joints carry 3.7-4.6 kg m² with kp 600, kd 27: natural frequency
+   1.8-2.0 Hz, damping ratio 0.26-0.28 (the gains were set for ζ 0.3 *with* the motor armature, which the simulation
+   leaves out). The arm is an underdamped ~2 Hz system: a target that simply stops makes it ring, which is what the
+   scripted controller did.
+2. **The actuation is not the limit** (`actuation_floor.py`). One joint drives the head; the best action sequence
+   under the real limits (target rate 0.52 rad/s, actions in [-1, 1], the PD drive, 60 Hz), knowing the whole
+   reference (the policy sees 0.5 s ahead), tracks v4.1's level-1 blocks with |dv| 0.009 / 0.000 / 0.006 m/s
+   (shoulder joints; elbow 0.018 / 0.013 / 0.012), against v4.1's 0.072 / 0.072 / 0.139. A third of its actions are
+   at the limit while decelerating: stopping needs the target pulled back early and hard, shaped to the arm's ringing,
+   but it is possible. The model ignores coupling between joints, gravity changes and turning, so the real floor is
+   higher, but not by a factor of 10-20. The braking test proposed after job 13 is therefore not needed.
+3. **The level-1 reward has almost no slope where the errors are** (`timing_bias.py`). The velocity reward is
+   exp(-|dv| / (σv max(|v_ref|, 0.1))) with σv annealed to 0.15 at level 1 (Leo's success threshold, used as the
+   kernel width), so the tolerance while decelerating is ~0.03 m/s. At v4.1's 0.14 m/s the decelerating steps earn
+   0.018 of the maximum, at 0.10 m/s 0.048, and cruising at 0.07 m/s 0.07: improving from 0.14 to 0.10 is worth almost
+   nothing, which is why weighting those steps 5 × gained only 0.01 m/s (31.2). Position: σpos 0.01 m against d
+   ~2.7 cm (0.07 of the maximum). At level 0 (σv 0.5, σpos 0.05) the same errors earn 0.2-0.4, and there the policy
+   learnt well (|dv| 0.044 / 0.034 / 0.052).
+4. **Half a control step of timing error in the velocity comparison.** The head velocity is (p_t - p_{t-3}) / 3 dt,
+   centred 1.5 steps back, but it is compared with v_ref at `tau_v = clock - 0.5 (velWindow - 1)` = 1 step back. A
+   perfect follower is charged a dt / 2: 0.015 m/s on average while accelerating or decelerating at level 1 (up to
+   0.05 at 6 m/s²), which costs it 40% of the velocity reward there, and the reward favours leading the reference by
+   half a step. Small next to 0.14, but wrong; the fix is `tau_v = clock - 0.5 velWindow`.
+
+**What this means.** The weak stops at level 1 are a training-signal problem, not the arm: the reward kernels were
+tightened to the success thresholds, so at level 1 the reward is flat over the policy's actual errors. A fix would
+keep the reward kernels wide (or add a wide kernel to the narrow one) while the success thresholds and the curriculum
+stay as they are, plus the timing fix. Its effect can only be judged by an A100 run: MIG pilots were too small and
+confounded (31.1-31.2).
