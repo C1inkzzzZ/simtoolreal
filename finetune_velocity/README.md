@@ -37,7 +37,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | v4.1 | Scheduled curriculum: L_max rises on a schedule with a lost-rate brake, each block draws its level in [0, L_max]; A100 from run 48 | Level 0 kept; level 1 slightly better (lost 0.39 → 0.37, d 3.04 → 2.71 cm); decelerating error unchanged (0.14 m/s); half the training speed | 27–28 |
 | force eval | Isaac Gym force tasks for the released model, v4, v4.1: the hammer strikes a force gauge (spring-damper plate) or a nail at a commanded speed v\* (0.2-0.4 m/s) | Third run (29.6): v4.1 strikes the mallet at the commanded speed (slope 0.95, error 10%, momentum 0.08 → 0.15 N·s), v4 does so with the claw (slope 0.74, error 6%) but saturates at ~0.29 m/s with the mallet; the released model places the hammer at ~0.1 m/s (claw ~0.04) whatever is commanded. The timed policies land 1.6-1.9 cm from the target (released 0.4-0.7 cm). At these speeds fixture readings are dominated by pressing after contact | 29–29.6 |
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
-| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | **Pilot (job 12) to run**: CPU tests, 2000 epochs, play at level 1 against v4.1 | 31 |
+| v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. **Ablations running** (one change left out each) | 31–31.1 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -69,8 +69,8 @@ capability the project needs. The comparison baseline throughout is the released
 evaluation (strike a force gauge / a nail, impulse and contact speed against the commanded speed) is built and
 validated piece by piece (sec. 29–29.3); its first full run is job 11 (sec. 29.3).
 
-**Now (sec. 31):** v4.2 takes up all four options below at once; its MIG pilot (`12_pilot_v42_mig.sbatch`) is the
-next job. The options as they were written after sec. 28:
+**Now (sec. 31-31.1):** v4.2 takes up all four options below at once. Its MIG pilot improved the decelerating error
+only a little (0.139 → 0.130 m/s) and lost robustness; three ablations (one change left out each) are next. The options as they were written after sec. 28:
 1. Weight the tracking reward by phase: decelerating steps are ~3% of moving steps, so they carry ~3% of the reward.
    Give accelerating / decelerating steps more weight (e.g. so that they carry ~25%). Small change, tests that
    hypothesis directly.
@@ -2327,3 +2327,48 @@ errors after accelerating / decelerating, both policies. A 2000-epoch MIG pilot 
 in the decelerating error is a go for the A100 run; no change is not yet a no-go. If tracking gets worse, the four
 changes are separable: `phaseWeight` 1 or `speedChangeProb` 0 in an overlay, or `ARMSIGMA=` (empty) for the
 checkpoint's own σ. Level 0 (track success 0.80) and the force evaluation (sec. 29.6) are checked on the A100 run.
+
+### 31.1 Pilot result (`60_v42_pilot`, job 24415746) and the ablations
+
+Completed in 3 h 30 min: 18 tests passed; arm std per SAPG row 1.98 / 1.62 / 1.28 / 0.95 / 0.87 / 0.88 → 0.5 (the
+hand's std is 9.3 on average, far wider than the action range: during training the fingers act almost at random;
+not changed). The `SetCameraLocation` errors in the log are harmless (no cameras on the compute nodes).
+
+Deterministic play at level 1 (22 min each, 384 envs):
+
+| | v4.1, v4.1's blocks | v4.2 pilot, v4.1's blocks | v4.1, v4.2's blocks | v4.2 pilot, v4.2's blocks |
+|---|---|---|---|---|
+| decelerating \|dv\| (m/s) | 0.139 | **0.130** | 0.110 | 0.109 |
+| accelerating / steady \|dv\| | 0.072 / 0.072 | 0.075 / 0.072 | 0.069 / 0.066 | 0.071 / 0.068 |
+| lost rate | 0.373 | 0.382 | **0.283** | **0.359** |
+| static success | 0.935 | 0.914 | 0.932 | 0.899 |
+| failed blocks | 10.0% | 11.5% | 9.9% | 15.1% |
+| d | 2.71 cm | 2.61 cm | 2.49 cm | 2.49 cm |
+| settle-window \|dv\| | 0.119 | 0.122 | 0.095 | 0.100 |
+| speed error after decelerating / accelerating | +0.33 / −0.08 | +0.26 / −0.14 | +0.07 / −0.09 | +0.09 / −0.13 |
+
+1. **The target was missed:** the decelerating error on v4.1's blocks fell only from 0.139 to 0.130 m/s (target ≤ 0.10).
+   v4.1 reproduced its section-28 numbers exactly (0.139, lost 0.373), so the play comparison itself is sound.
+2. **The hard part is the stop at the end of a block.** On v4.2's blocks, whose decelerations are mostly changes
+   between plateaus inside the block, v4.1 already has 0.110. The 0.139 comes from the abrupt stop to rest at the end
+   (the strike-like case); there the pilot is a little better (0.130, and +0.33 → +0.26 still too fast just after).
+3. **After speeding up the policies lag rather than overshoot** (−0.08 for v4.1, −0.14 for the pilot): the overshoot
+   hypothesis from the strikes (sec. 29.6) does not hold for these blocks.
+4. **Robustness got worse on the pilot's own training blocks** (lost 0.28 → 0.36, failed 9.9 → 15.1%, static
+   0.93 → 0.90). v4.1's smoke test showed a similar transitional loss that longer training recovered (sec. 28), but
+   with four changes at once the cause cannot be told.
+5. Training statistics hardly moved in 2000 epochs (track success ~0.2, hard decelerating |dv| 0.11-0.15).
+
+**Ablations** (one MIG job each, run at the same time; each leaves one change out of v4.2, the rest as the pilot;
+the two v4.1 plays are skipped with `SKIPBASE=1`, their numbers are those above). An ablation override goes to
+training only (`EXTRA`); play always runs on the full v4.2 blocks, so the four runs are compared on the same blocks:
+
+| run | left out | how |
+|---|---|---|
+| `61_v42_keepsigma` | arm σ 0.5 (keeps the checkpoint's σ) | `ARMSIGMA=none` |
+| `62_v42_noweight` | phase weighting | `EXTRA=task.env.trajectory.timed.phaseWeight=1.0` |
+| `63_v42_nochanges` | speed changes inside blocks | `EXTRA=task.env.trajectory.speedChangeProb=0.0` |
+
+Reading them against the pilot: the change whose removal brings the lost rate on v4.2's blocks back near 0.28 caused
+the loss of robustness; the change whose removal takes the decelerating error on v4.1's blocks back to 0.139 gave
+the improvement.

@@ -7,8 +7,13 @@
 #      checkpoint and of v4.1, on v4.1's blocks (no speed changes: the comparison of README section 28) and on v4.2's;
 #   4. the play summaries (finetune_velocity/tools/summarize_play.py).
 #   sbatch --export=ALL,NAME=60_v42_pilot finetune_velocity/slurm/12_pilot_v42_mig.sbatch
-# Variables: NAME (run name), BASE (start checkpoint, default v4.1 epoch 2250), EPOCHS (2000), ARMSIGMA (0.5; empty:
-# unchanged), TRAJCFG (finetune_velocity/trajectory_v42.yaml), EXTRA (more overrides for training), PLAYMIN (22).
+# Variables: NAME (run name), BASE (start checkpoint, default v4.1 epoch 2250), EPOCHS (2000), ARMSIGMA (0.5; none:
+# the checkpoint's own), TRAJCFG (finetune_velocity/trajectory_v42.yaml), EXTRA (more overrides for training only;
+# play always uses TRAJCFG as it is), PLAYMIN (22), SKIPBASE=1 (skip the two v4.1 plays, e.g. in the ablations).
+# Ablations of README 31.1 (one change left out each; v4.1's plays are in job 24415746):
+#   sbatch --export=ALL,NAME=61_v42_keepsigma,ARMSIGMA=none,SKIPBASE=1 finetune_velocity/slurm/12_pilot_v42_mig.sbatch
+#   sbatch --export=ALL,NAME=62_v42_noweight,EXTRA=task.env.trajectory.timed.phaseWeight=1.0,SKIPBASE=1 ...
+#   sbatch --export=ALL,NAME=63_v42_nochanges,EXTRA=task.env.trajectory.speedChangeProb=0.0,SKIPBASE=1 ...
 #SBATCH --job-name=v42_pilot
 #SBATCH --account=cmsc848x-class
 #SBATCH --partition=gpu
@@ -21,7 +26,8 @@ source finetune_velocity/slurm/_common.sh
 NAME=${NAME:-60_v42_pilot}
 BASE=${BASE:-$(ls runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_*.pth 2>/dev/null | grep -v -e _obs -e _armsigma | head -1)}
 TRAJCFG=${TRAJCFG:-finetune_velocity/trajectory_v42.yaml}
-ARMSIGMA=${ARMSIGMA-0.5}
+ARMSIGMA=${ARMSIGMA:-0.5}
+[ "${ARMSIGMA}" = "none" ] && ARMSIGMA=""
 PLAYMIN=${PLAYMIN:-22}
 [ -f "${BASE}" ] || { echo "start checkpoint not found: '${BASE}'"; exit 1; }
 [ -f "${TRAJCFG}" ] || { echo "missing ${TRAJCFG}"; exit 1; }
@@ -49,13 +55,13 @@ play() {  # play <label> <checkpoint> [launch options]
     timeout ${PLAYMIN}m python finetune_velocity/launch_from_pretrained.py --task timed --num-envs 384 \
         --name ${NAME}_play_${label} --checkpoint ${ckpt} --play --no-step-randomization "$@" \
         task.env.velocity.printEvery=400 task.env.trajectory.curriculum.fixedLevel=1.0 > ${out} 2>&1
-    grep -E "Traceback|Error" ${out} | head -5
+    grep -E "Traceback|Error" ${out} | grep -v SetCameraLocation | head -5
     PLAYS+=("${out}")
 }
 play v42_on_v41blocks ${LAST}
-play v41_on_v41blocks ${BASE}
+if [ -z "${SKIPBASE}" ]; then play v41_on_v41blocks ${BASE}; fi
 play v42_on_v42blocks ${LAST} --trajectory-config ${TRAJCFG}
-play v41_on_v42blocks ${BASE} --trajectory-config ${TRAJCFG}
+if [ -z "${SKIPBASE}" ]; then play v41_on_v42blocks ${BASE} --trajectory-config ${TRAJCFG}; fi
 
-echo "==================== 4. play summaries (v4.1 on its own blocks, README 28: decel |dv| 0.139 m/s)"
+echo "==================== 4. play summaries (v4.1, job 24415746: decel |dv| 0.139 on v4.1's blocks, lost 0.283 on v4.2's)"
 python finetune_velocity/tools/summarize_play.py "${PLAYS[@]}"
