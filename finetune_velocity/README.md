@@ -2549,3 +2549,21 @@ run from a clone in home (personal quota) with `SIMTOOLREAL_DIR` (`slurm/_common
 against the control and v4.1 (running); the strike evaluation (29.3-29.6) against the released model, v4 and v4.1;
 DexToolBench (30). Not done: Leo's sweep / slice / slice_tomato / flick (29: phase 1 was plate (the force gauge) and
 nail; sweep deferred, the others not planned).
+
+## 34. Strike video, rendered offline from recorded simulation states
+
+The compute nodes have no graphics (cameras are off), so the video is made in two steps:
+1. **Recording** (`slurm/16_record_strike_mig.sbatch`, MIG, ~25 min): `run_strike_eval.py --record <file>.npz` stores
+   the pose of every rigid body of the first envs (robot links, hand, hammer, goal hammer, table, gauge) at every
+   control step (60 Hz), with the actors' body names and the per-env strike metrics. Runs: the released model (pose
+   goals, last goal 2 cm past the surface, v\* 0.4 m/s) and v4.3 (v\* 0.2 and 0.4 m/s), the mallet on the gauge.
+2. **Rendering** (`force_eval/render_strike_video.py`; numpy, matplotlib, ffmpeg; no Isaac Gym): each body's visual
+   meshes from its URDF (links merged by `collapse_fixed_joints` attached to the body they were merged into;
+   decimated by vertex clustering) are placed at the recorded poses and drawn with flat shading, side by side per
+   recording, aligned at each one's first contact: real time from 1.5 s before to 0.6 s after, then the 0.4 s around
+   contact at 1/4 speed. Nothing is simulated, interpolated or smoothed: every frame is one recorded control step. The
+   shown env is chosen by a fixed rule, the median contact speed error among the recorded envs that struck, and the
+   caption says so; the translucent hammer is the policy's current goal pose, the dashed line the reference head path.
+   CPU test: `tests/test_render_strike.py` (synthetic recording from the robot's forward kinematics).
+
+Caption for slides / report: "Rendered offline from recorded Isaac Gym simulation states (60 Hz)."

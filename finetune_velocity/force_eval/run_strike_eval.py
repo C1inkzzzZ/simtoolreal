@@ -87,6 +87,10 @@ def main():
                          "(dextoolbench/eval_isaacgym.py: 2)")
     ap.add_argument("--trace", default=None,
                     help="check: write env 0's per-step obs, actions, success count, keypoint distance and object pose")
+    ap.add_argument("--record", default=None,
+                    help="video: write the pose of every rigid body of the first --record-envs envs at every control "
+                         "step to this .npz (render offline with render_strike_video.py; README section 34)")
+    ap.add_argument("--record-envs", type=int, default=8)
     args = ap.parse_args()
     device = "cuda"
     policy_name = args.policy or args.name.split("_")[0]
@@ -141,6 +145,23 @@ def main():
           f"{env.keypoint_scale}, per-goal time limit {env.max_episode_length} steps", flush=True)
 
     rec = {k: [] for k in ("x", "obj", "succ", "phase", "reset", "palm", "kpd")}
+    if args.record:  # which bodies belong to which actor, in env 0 (all envs are built alike)
+        g, e0 = env.gym, env.envs[0]
+        actors = []
+        for a in range(g.get_actor_count(e0)):
+            h = g.get_actor_handle(e0, a)
+            names = list(g.get_actor_rigid_body_names(e0, h))
+            idx = [int(g.get_actor_rigid_body_index(e0, h, b, gymapi.DOMAIN_ENV)) for b in range(len(names))]
+            try:
+                scale = float(g.get_actor_scale(e0, h))
+            except Exception:  # noqa: BLE001  (older Isaac Gym)
+                scale = 1.0
+            actors.append({"name": g.get_actor_name(e0, h), "bodies": names, "index": idx, "scale": scale})
+        n_rec = min(args.record_envs, n)
+        poses = []
+        print(f"[strike eval] recording {n_rec} envs, rigid body states {tuple(env.rigid_body_states.shape)}; actors: "
+              + "; ".join(f"{a['name']} ({len(a['bodies'])} bodies {a['index'][0]}-{a['index'][-1]}, scale "
+                          f"{a['scale']:g})" for a in actors), flush=True)
     trace = {"obs": [obs[0].tolist()], "act": [], "successes": [], "kpd": [], "progress": [], "obj": []}
     t0 = time.time()
     for t in range(T):
@@ -153,6 +174,8 @@ def main():
         rec["reset"].append(env.reset_buf.clone())
         rec["palm"].append(env.palm_center_pos.clone())
         rec["kpd"].append(env.keypoints_max_dist_fixed_size.clone())  # to the current goal
+        if args.record:
+            poses.append(env.rigid_body_states[:n_rec, :, :7].detach().cpu().numpy().astype(np.float32))
         if args.trace:
             trace["act"].append(act[0].tolist())
             trace["obs"].append(obs[0].tolist())
@@ -198,6 +221,16 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.name}.json").write_text(json.dumps({"summary": summary, "envs": results}, indent=1))
+    if args.record:
+        meta = {"summary": summary, "envs": results[:n_rec], "actors": actors, "dt": DT,
+                "robot_urdf": str(getattr(env, "_robot_urdf_path", "")),
+                "object_urdf": [str(f) for f in getattr(env, "object_asset_files", [])],
+                "object_scale": [float(np.asarray(s).reshape(-1)[0]) for s in getattr(env, "object_asset_scales", [])],
+                "table_urdf": TABLE_URDF, "fixture": args.fixture, "contact_point": P.tolist(),
+                "ref_head": np.asarray(tr["head"]).tolist(), "ref_hit_idx": int(tr["hit_idx"])}
+        Path(args.record).parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(args.record, poses=np.stack(poses, 0), meta=json.dumps(meta, default=float))
+        print(f"[strike eval] recorded {len(poses)} steps x {n_rec} envs x {poses[0].shape[1]} bodies to {args.record}")
 
     print(f"\n== {args.name}: {kind} policy {policy_name}, {args.hammer}, {args.fixture}, v* {args.speed} m/s, {n} envs, "
           f"{type(env).__name__}")

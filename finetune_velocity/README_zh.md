@@ -1680,3 +1680,11 @@ v4.3（`66_v43_a100`，epoch 2250）是本项目的最终模型。两次 A100 �
 **Scratch 配额（12 月 6 日）。** 课程组 `zt-cmsc848x` 超出了 BeeGFS 的文件数（chunk）上限：已用 675,285，上限 450,000（`beegfs-ctl --getquota --gid <gid> --mount=/scratch/zt1`），而容量没超（85 / 93 GiB）；`scratch_quota` 只显示容量。组的 scratch 里不能新建任何文件（git pull 也失败），而本项目自己的文件夹只有约 4 万个文件，所以要由组（课程老师 / HPC 管理员）解决。在此期间，作业从 home 里的一个克隆运行，用 `SIMTOOLREAL_DIR` 指定（`slurm/_common.sh`），scratch 里的 `.venv`、`pretrained_policy` 和需要的 `runs/<name>` 用链接接入，输出写在克隆里。
 
 **最终模型还要做的评估**，都用现有的评估工具：level 0 和 level 1 的确定性运行，与对照组和 v4.1 比较（运行中）；击打评估（29.3–29.6），与官方模型、v4、v4.1 比较；DexToolBench（30）。没有做的：Leo 的 sweep / slice / slice_tomato / flick（29：第一阶段是 plate（即测力计）和 nail；sweep 推迟，其余不在计划内）。
+
+## 34. 击打视频：根据记录的仿真状态离线渲染
+
+计算节点没有图形输出（相机是关闭的），所以视频分两步做：
+1. **记录**（`slurm/16_record_strike_mig.sbatch`，MIG，约 25 分钟）：`run_strike_eval.py --record <file>.npz` 在每个控制步（60 Hz）记录前几个环境里每个刚体（机械臂各连杆、手、锤子、目标锤子、桌子、测力板）的位姿，以及各物体的刚体名称和每个环境的击打指标。运行：官方模型（位姿目标，最后一个目标在表面以下 2 cm，v\* 0.4 m/s）和 v4.3（v\* 0.2 和 0.4 m/s），木槌打测力板。
+2. **渲染**（`force_eval/render_strike_video.py`；numpy、matplotlib、ffmpeg；不需要 Isaac Gym）：把每个刚体在 URDF 里的可视网格放到记录的位姿上（被 `collapse_fixed_joints` 合并的连杆挂到它被合并进的刚体上；网格用顶点聚类简化），用平面着色画出来；每段记录左右并排，各自在第一次接触处对齐：先按真实速度播放接触前 1.5 秒到接触后 0.6 秒，再以 1/4 速度慢放接触前后 0.4 秒。这里没有任何仿真、插值或平滑：每一帧就是一个记录下来的控制步。展示哪个环境由固定规则决定：在记录的环境中击打成功的那些里，取接触速度误差的中位数，画面上会注明；半透明的锤子是策略当前的目标位姿，虚线是参考的锤头路径。CPU 测试：`tests/test_render_strike.py`（用机械臂正向运动学生成的合成记录）。
+
+幻灯片 / 报告的说明文字："Rendered offline from recorded Isaac Gym simulation states (60 Hz)."
