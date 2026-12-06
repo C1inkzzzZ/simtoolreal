@@ -1672,3 +1672,11 @@ sbatch --export=ALL,NAME=66_v43_a100,CKPT=$CK,NODR=1,TRAJCFG=finetune_velocity/t
 sbatch --export=ALL,NAME=67_v43_control,CKPT=$CK,NODR=1,TRAJCFG=finetune_velocity/trajectory_v43_control.yaml,EXTRA=train.params.config.bounds_loss_coef=0.01 finetune_velocity/slurm/6_train_traj_a100.sbatch
 ```
 **怎么判断**（在 level 1、v4.1 的轨迹上做确定性运行，三个策略都用时间修正，在相同 epoch 比较）：v4.3 的减速 |dv| 比对照至少低 0.02 m/s，且丢失率比对照高不超过 0.03 → 学习信号是限制因素；两者改善程度相同 → 是 L_max 1 上训练时间的问题；两者都没改善 → 限制在别处，训练方面的改动到此为止。然后对较好的那个做 DexToolBench 和击打评估。
+
+### 33.1 v4.3 的最终评估，以及 scratch 文件数配额
+
+v4.3（`66_v43_a100`，epoch 2250）是本项目的最终模型。两次 A100 训练都跑满了 8 小时（两边都按间隔保存了 epoch 250 / 1000 / 2250 的模型；rl_games 只在奖励没有创新高时才保存这种间隔模型）。训练统计（采样动作、所有难度混合；v4.3 对对照组，训练最后六分之一）：丢失率 0.207 对 0.244，难轨迹丢失率 0.333 对 0.394，d 2.31 对 2.42 cm，减速 |dv| 0.127 对 0.134，难轨迹减速 0.147 对 0.154，加速 / 匀速相同（0.095 / 0.094 对 0.096 / 0.096）。确定性运行：按作业 `15` 的方法，结果出来后补上。
+
+**Scratch 配额（12 月 6 日）。** 课程组 `zt-cmsc848x` 超出了 BeeGFS 的文件数（chunk）上限：已用 675,285，上限 450,000（`beegfs-ctl --getquota --gid <gid> --mount=/scratch/zt1`），而容量没超（85 / 93 GiB）；`scratch_quota` 只显示容量。组的 scratch 里不能新建任何文件（git pull 也失败），而本项目自己的文件夹只有约 4 万个文件，所以要由组（课程老师 / HPC 管理员）解决。在此期间，作业从 home 里的一个克隆运行，用 `SIMTOOLREAL_DIR` 指定（`slurm/_common.sh`），scratch 里的 `.venv`、`pretrained_policy` 和需要的 `runs/<name>` 用链接接入，输出写在克隆里。
+
+**最终模型还要做的评估**，都用现有的评估工具：level 0 和 level 1 的确定性运行，与对照组和 v4.1 比较（运行中）；击打评估（29.3–29.6），与官方模型、v4、v4.1 比较；DexToolBench（30）。没有做的：Leo 的 sweep / slice / slice_tomato / flick（29：第一阶段是 plate（即测力计）和 nail；sweep 推迟，其余不在计划内）。

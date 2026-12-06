@@ -2529,3 +2529,23 @@ compared at the same epoch): v4.3's decelerating |dv| at least 0.02 m/s below th
 more than 0.03 above it → the learning signal was the limit; both improve alike → it was training time at L_max 1;
 neither improves → the limit is elsewhere, and training changes stop here. Then DexToolBench and the strike
 evaluation for the better one.
+
+### 33.1 Final evaluation of v4.3, and the scratch file-count quota
+
+v4.3 (`66_v43_a100`, epoch 2250) is the project's final model. Both A100 runs ran their 8 h (epochs 250 / 1000 / 2250
+saved as periodic checkpoints by both; rl_games saves those only when the reward is not a new best). Training
+statistics (sampled actions, all levels; v4.3 against the control, last sixth of the run): lost 0.207 vs 0.244, hard
+blocks lost 0.333 vs 0.394, d 2.31 vs 2.42 cm, decelerating |dv| 0.127 vs 0.134, hard decelerating 0.147 vs 0.154,
+accelerating / steady equal (0.095 / 0.094 vs 0.096 / 0.096). Deterministic play: job `15` logic, results below when in.
+
+**Scratch quota (6 Dec).** The course group `zt-cmsc848x` exceeded its BeeGFS file-count (chunk) limit: 675,285
+used against 450,000 (`beegfs-ctl --getquota --gid <gid> --mount=/scratch/zt1`), while its space was below the limit
+(85 of 93 GiB); `scratch_quota` shows only space. No new file can be created in the group's scratch (git pull fails),
+and this project's own folder holds only ~40k files, so the fix is the group's (course staff / HPC). Meanwhile jobs
+run from a clone in home (personal quota) with `SIMTOOLREAL_DIR` (`slurm/_common.sh`), the scratch `.venv`,
+`pretrained_policy` and the needed `runs/<name>` linked in, outputs written in the clone.
+
+**Remaining evaluations of the final model**, all with existing harnesses: deterministic play at levels 0 and 1
+against the control and v4.1 (running); the strike evaluation (29.3-29.6) against the released model, v4 and v4.1;
+DexToolBench (30). Not done: Leo's sweep / slice / slice_tomato / flick (29: phase 1 was plate (the force gauge) and
+nail; sweep deferred, the others not planned).
