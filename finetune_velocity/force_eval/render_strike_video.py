@@ -290,7 +290,8 @@ def shade(tris, cols, light):
     return out
 
 
-def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5.0, keep_frames=False, limit=None):
+def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5.0, keep_frames=False, limit=None,
+           half=0.20, elev=18.0, lift=0.10, zoom=1.35):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -307,7 +308,8 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
     if limit:
         plan = plan[:limit]
     tmp = Path(tempfile.mkdtemp(prefix="strike_frames_"))
-    fig = plt.figure(figsize=(size * len(recs), size * 0.85), dpi=110)
+    fig = plt.figure(figsize=(size * len(recs), size * 0.95), dpi=110)
+    fig.subplots_adjust(left=0.0, right=1.0, bottom=0.06, top=0.86, wspace=0.0)
     axes = [fig.add_subplot(1, len(recs), i + 1, projection="3d") for i in range(len(recs))]
     # camera per panel: centred above the contact point, looking across the robot -> fixture line
     views = []
@@ -316,7 +318,7 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
         base = r.poses[0, r.env, robot["index"][0], :3] - r.offset[r.env]
         d = r.P[:2] - base[:2]
         azim = math.degrees(math.atan2(d[1], d[0])) - 90.0
-        centre = r.P + np.array([0.0, 0.0, 0.18])
+        centre = r.P + np.array([0.0, 0.0, lift])
         views.append((azim, centre))
     light = np.array([0.3, -0.4, 0.86])
     light /= np.linalg.norm(light)
@@ -328,6 +330,7 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
         last = (k, is_slow)
         for ax, r, (azim, centre) in zip(axes, recs, views):
             ax.cla()
+            ax.computed_zorder = False  # reference path and contact point drawn over the meshes
             t = int(np.clip(r.contact_step() + k, 0, len(r.poses) - 1))
             tris, cols = r.triangles(t)
             fc = shade(tris, cols, light)
@@ -336,21 +339,22 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
             ref = r.ref_head
             ax.plot(ref[:, 0], ref[:, 1], ref[:, 2], "--", color=(0.1, 0.5, 0.1), lw=1.0)
             ax.scatter([r.P[0]], [r.P[1]], [r.P[2]], color=(0.8, 0.1, 0.1), s=12)
-            h = 0.32
+            h = half
             ax.set_xlim(centre[0] - h, centre[0] + h)
             ax.set_ylim(centre[1] - h, centre[1] + h)
             ax.set_zlim(centre[2] - h * 0.85, centre[2] + h * 0.85)
-            ax.set_box_aspect((1, 1, 0.85))
-            ax.view_init(elev=12, azim=azim)
+            ax.set_box_aspect((1, 1, 0.85), zoom=zoom)
+            ax.view_init(elev=elev, azim=azim)
             ax.set_axis_off()
             e = r.meta["envs"][r.env]
             vc = e.get("contact_speed")
             ax.set_title(f"{r.label}\ncommanded v* = {r.v_star:.2f} m/s, contact speed "
-                         f"{'%.2f m/s' % vc if vc is not None else 'no strike'}", fontsize=10)
-            ax.text2D(0.02, 0.02, f"t = {k * dt:+.2f} s from contact" + ("   (slow motion x1/%d)" % slow_factor
+                         f"{'%.2f m/s' % vc if vc is not None else 'no strike'}\n{r.rule}", fontsize=10, pad=0)
+            ax.text2D(0.03, 0.92, f"t = {k * dt:+.2f} s from contact" + ("   (slow motion x1/%d)" % slow_factor
                                                                            if is_slow else ""),
-                      transform=ax.transAxes, fontsize=9)
-            ax.text2D(0.02, 0.95, r.rule, transform=ax.transAxes, fontsize=7, color=(0.3, 0.3, 0.3))
+                      transform=ax.transAxes, fontsize=10, zorder=100,
+                      bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=2),
+                      color=(0.75, 0.1, 0.1) if is_slow else (0.1, 0.1, 0.1))
         fig.text(0.5, 0.01, "Rendered offline from recorded Isaac Gym simulation states (60 Hz).\n"
                  "Translucent blue: the policy's current goal pose; dashed: reference path of the hammer head; "
                  "red dot: contact point", ha="center", fontsize=7, color=(0.3, 0.3, 0.3))
@@ -384,6 +388,10 @@ def main():
     ap.add_argument("--slow-factor", type=int, default=4)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--env", type=int, default=None, help="show this env instead of the median-error one")
+    ap.add_argument("--half", type=float, default=0.20, help="half width of the view box (m)")
+    ap.add_argument("--elev", type=float, default=18.0)
+    ap.add_argument("--zoom", type=float, default=1.35)
+    ap.add_argument("--limit", type=int, default=None, help="render only the first N frames (preview)")
     args = ap.parse_args()
     recs = []
     for spec in args.recordings:
@@ -392,7 +400,8 @@ def main():
         if args.env is not None:
             r.env, r.rule = args.env, f"env {args.env} (chosen by hand)"
         recs.append(r)
-    render(recs, args.out, args.pre, args.post, args.slow, args.slow_factor, args.fps)
+    render(recs, args.out, args.pre, args.post, args.slow, args.slow_factor, args.fps, limit=args.limit,
+           half=args.half, elev=args.elev, zoom=args.zoom)
 
 
 if __name__ == "__main__":
