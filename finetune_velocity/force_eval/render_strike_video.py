@@ -270,6 +270,28 @@ class Recording:
         e = self.meta["envs"][self.env]
         return e.get("contact_step") or (e.get("start_step", 0) + 60) or len(self.poses) - 1
 
+    def events(self):
+        """Steps of the episode's stages for the shown env: the hammer at rest on the table after the spawn drop,
+        lifted 2 cm, start of the strike (MOVE phase of a timed run, top waypoint reached for a waypoint run), contact."""
+        obj = next(a for a in self.meta["actors"] if a["name"] == "object")
+        z = self.poses[:, self.env, obj["index"][0], 2]
+        settle = next((t for t in range(1, len(z) - 5) if abs(z[t] - z[t + 5]) < 1e-3), 0)
+        lifted = np.where(z[settle:] > z[settle] + 0.02)[0]
+        e = self.meta["envs"][self.env]
+        c = self.contact_step()
+        return {"settle": settle, "lift": settle + int(lifted[0]) if len(lifted) else c,
+                "start": e.get("start_step") or c, "contact": c, "obj_body": obj["index"][0]}
+
+    def stage(self, t):
+        ev = self.events()
+        if t < ev["lift"]:
+            return "1/4 grasp the hammer on the table"
+        if t < ev["start"]:
+            return "2/4 lift it and carry it to the start pose"
+        if t < ev["contact"]:
+            return "3/4 strike at the commanded speed"
+        return "4/4 contact"
+
     def goal_pos(self, t, bi):
         """Position of the goal hammer at frame t.
 
@@ -321,7 +343,11 @@ def shade(tris, cols, light):
 
 
 def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5.0, keep_frames=False, limit=None,
-           half=0.20, elev=18.0, lift=0.10, zoom=1.35, dpi=180):
+           half=0.20, elev=18.0, lift=0.10, zoom=1.35, dpi=180, episode=False, speed=1.0):
+    """episode=False: real time from `pre` s before contact to `post` s after it, then `slow` s around contact
+    slowed down `slow_factor` times. episode=True: from the hammer at rest on the table (start of the episode) to
+    `post` s after contact, played at `speed` x real time, then the same slow motion; wider view that also shows
+    where the hammer was picked up, and a label naming the stage."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -330,8 +356,14 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
     dt = float(recs[0].meta["dt"])
     step_rt = max(1, round(1.0 / (dt * fps)))  # recorded steps per output frame in real time
     plan = []  # (offset in steps from contact, slow?)
-    for k in range(-round(pre / dt), round(post / dt) + 1, step_rt):
-        plan.append((k, False))
+    if episode:
+        k0 = min(r.events()["settle"] - r.contact_step() for r in recs)
+        n_frames = int((round(post / dt) - k0) * dt * fps / speed)
+        for f in range(n_frames + 1):
+            plan.append((k0 + int(round(f * speed / (fps * dt))), False))
+    else:
+        for k in range(-round(pre / dt), round(post / dt) + 1, step_rt):
+            plan.append((k, False))
     reps = max(1, round(slow_factor * step_rt))  # frames per recorded step in slow motion
     for k in range(-round(slow / 2 / dt), round(slow / 2 / dt) + 1):
         plan += [(k, True)] * reps
@@ -349,12 +381,15 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
         d = r.P[:2] - base[:2]
         azim = math.degrees(math.atan2(d[1], d[0])) - 90.0
         centre = r.P + np.array([0.0, 0.0, lift])
+        if episode:  # also show where the hammer lay on the table
+            start = r.poses[r.events()["settle"], r.env, r.events()["obj_body"], :3] - r.offset[r.env]
+            centre = 0.5 * (start + r.P) + np.array([0.0, 0.0, lift])
         views.append((azim, centre))
     light = np.array([0.3, -0.4, 0.86])
     light /= np.linalg.norm(light)
     last = None
     for f, (k, is_slow) in enumerate(plan):
-        if last == (k, is_slow) and f > 0 and is_slow:
+        if last == (k, is_slow) and f > 0:
             shutil.copy(tmp / f"{f - 1:05d}.png", tmp / f"{f:05d}.png")
             continue
         last = (k, is_slow)
@@ -382,8 +417,12 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
             vc = e.get("contact_speed")
             ax.set_title(f"{r.label}\ncommanded v* = {r.v_star:.2f} m/s, contact speed "
                          f"{'%.2f m/s' % vc if vc is not None else 'no strike'}\n{r.rule}", fontsize=10, pad=0)
-            ax.text2D(0.03, 0.92, f"t = {k * dt:+.2f} s from contact" + ("   (slow motion x1/%d)" % slow_factor
-                                                                           if is_slow else ""),
+            if episode and not is_slow:
+                label = f"t = {t * dt:.2f} s from the start" + ("" if speed == 1 else f"   (x{speed:g} speed)") + \
+                        f"\n{r.stage(t)}"
+            else:
+                label = f"t = {k * dt:+.2f} s from contact" + ("   (slow motion x1/%d)" % slow_factor if is_slow else "")
+            ax.text2D(0.03, 0.92, label, va="top",
                       transform=ax.transAxes, fontsize=10, zorder=100,
                       bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=2),
                       color=(0.75, 0.1, 0.1) if is_slow else (0.1, 0.1, 0.1))
@@ -422,10 +461,15 @@ def main():
     ap.add_argument("--env", type=int, default=None, help="show this env instead of the median-error one")
     ap.add_argument("--half", type=float, default=0.20, help="half width of the view box (m)")
     ap.add_argument("--elev", type=float, default=18.0)
+    ap.add_argument("--lift", type=float, default=0.10, help="height of the view centre above the contact point (m)")
     ap.add_argument("--zoom", type=float, default=1.35)
     ap.add_argument("--detail", type=float, default=0.0,
                     help="mesh decimation: 0 = full URDF meshes, 1 = coarse (fast previews)")
     ap.add_argument("--dpi", type=int, default=180)
+    ap.add_argument("--episode", action="store_true",
+                    help="play the whole episode from the hammer at rest on the table (grasp, lift, strike)")
+    ap.add_argument("--speed", type=float, default=1.0, help="playback speed of the real-time part (--episode)")
+    ap.add_argument("--size", type=float, default=5.0, help="panel size (inches)")
     ap.add_argument("--limit", type=int, default=None, help="render only the first N frames (preview)")
     args = ap.parse_args()
     recs = []
@@ -436,7 +480,8 @@ def main():
             r.env, r.rule = args.env, f"env {args.env} (chosen by hand)"
         recs.append(r)
     render(recs, args.out, args.pre, args.post, args.slow, args.slow_factor, args.fps, limit=args.limit,
-           half=args.half, elev=args.elev, zoom=args.zoom, dpi=args.dpi)
+           half=args.half, elev=args.elev, zoom=args.zoom, dpi=args.dpi, lift=args.lift, episode=args.episode, speed=args.speed,
+           size=args.size)
 
 
 if __name__ == "__main__":

@@ -2575,6 +2575,13 @@ The compute nodes have no graphics (cameras are off), so the video is made in tw
    waypoint about 12 control steps (0.2 s) after the waypoint is set.
    CPU test: `tests/test_render_strike.py` (synthetic recording from the robot's forward kinematics).
 
+**Whole episode** (`--episode --speed 0.5 --half 0.30 --lift 0.12 --size 7`): the recordings start at the reset,
+so they also hold the grasp. With `--episode` the video plays from the hammer at rest on the table (after the spawn
+drop) to 0.6 s after contact at the given speed, then the same slow motion around contact, with a wider view and a
+label naming the stage (grasp / lift and carry to the start pose / strike / contact; from the recorded hammer height,
+the MOVE phase start and the contact step). v4.1, v\* 0.4 m/s, env 7: lifted at 0.57 s, strike starts at 2.32 s,
+contact at 2.57 s (`v41_full_episode.mp4`).
+
 Caption for slides / report: "Rendered offline from recorded Isaac Gym simulation states (60 Hz)."
 
 ### 33.2 Final evaluation: v4.1 stays the final model
