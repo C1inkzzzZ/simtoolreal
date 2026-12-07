@@ -270,13 +270,38 @@ class Recording:
         e = self.meta["envs"][self.env]
         return e.get("contact_step") or (e.get("start_step", 0) + 60) or len(self.poses) - 1
 
+    def goal_pos(self, t, bi):
+        """Position of the goal hammer at frame t.
+
+        The goal_object actor is only written to the simulator when a goal is (re)set, so during a timed block it
+        stays at the block's start pose while the policy is given a reference that moves every control step
+        (goal_states / _ref in timed_trajectory_env.py). For timed runs we therefore show the reference the policy
+        sees: the actor's pose at the start of the MOVE phase, shifted along the recorded reference head path
+        (ref_head, one entry per control step; MOVE starts where the reference starts to move). The reference keeps
+        the hammer's orientation fixed, so only the position changes. Waypoint runs (the released policy) show the
+        actor as recorded: there the actor is the goal the policy sees."""
+        st = self.poses[t, self.env]
+        e = self.meta["envs"][self.env]
+        s0 = e.get("start_step")
+        if self.meta["summary"].get("kind") != "timed" or s0 is None or t < s0:
+            return st[bi, :3]
+        g = self.poses[:, self.env, bi, :3]
+        moved = np.where(np.linalg.norm(np.diff(g[s0:], axis=0), axis=1) > 1e-6)[0]
+        if len(moved) and t > s0 + moved[0]:  # the next goal has been written: back to the actor
+            return st[bi, :3]
+        ref = self.ref_head
+        n_hold = int(np.argmax(np.linalg.norm(np.diff(ref, axis=0), axis=1) > 1e-7))
+        i = int(np.clip(n_hold + (t - s0), 0, len(ref) - 1))
+        return g[s0] + (ref[i] - ref[n_hold])
+
     def triangles(self, t):
         """World triangles (n, 3, 3), colors (n, 4) and normals of frame t of the shown env."""
         st = self.poses[t, self.env]
         tris, cols = [], []
         for name, bi, V, F, rgb, alpha in self.parts:
             R = quat_to_mat(st[bi, 3:7].astype(np.float64))
-            W = V @ R.T + st[bi, :3] - self.offset[self.env]
+            pos = self.goal_pos(t, bi) if name == "goal_object" else st[bi, :3]
+            W = V @ R.T + pos - self.offset[self.env]
             tris.append(W[F])
             cols.append(np.tile([*rgb, alpha], (len(F), 1)))
         return np.concatenate(tris), np.concatenate(cols)
