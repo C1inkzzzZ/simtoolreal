@@ -343,7 +343,7 @@ def shade(tris, cols, light):
 
 
 def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5.0, keep_frames=False, limit=None,
-           half=0.20, elev=18.0, lift=0.10, zoom=1.35, dpi=180, episode=False, speed=1.0):
+           half=0.20, elev=18.0, lift=0.10, zoom=1.35, dpi=180, episode=False, speed=1.0, wide=False, aspect=0.95):
     """episode=False: real time from `pre` s before contact to `post` s after it, then `slow` s around contact
     slowed down `slow_factor` times. episode=True: from the hammer at rest on the table (start of the episode) to
     `post` s after contact, played at `speed` x real time, then the same slow motion; wider view that also shows
@@ -370,7 +370,7 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
     if limit:
         plan = plan[:limit]
     tmp = Path(tempfile.mkdtemp(prefix="strike_frames_"))
-    fig = plt.figure(figsize=(size * len(recs), size * 0.95), dpi=dpi)
+    fig = plt.figure(figsize=(size * len(recs), size * aspect), dpi=dpi)
     fig.subplots_adjust(left=0.0, right=1.0, bottom=0.06, top=0.86, wspace=0.0)
     axes = [fig.add_subplot(1, len(recs), i + 1, projection="3d") for i in range(len(recs))]
     # camera per panel: centred above the contact point, looking across the robot -> fixture line
@@ -384,6 +384,8 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
         if episode:  # also show where the hammer lay on the table
             start = r.poses[r.events()["settle"], r.env, r.events()["obj_body"], :3] - r.offset[r.env]
             centre = 0.5 * (start + r.P) + np.array([0.0, 0.0, lift])
+        if wide:  # the whole scene: robot from its base, table, hammer, gauge
+            centre = 0.5 * (base + r.P) + np.array([0.0, 0.0, lift])
         views.append((azim, centre))
     light = np.array([0.3, -0.4, 0.86])
     light /= np.linalg.norm(light)
@@ -470,6 +472,9 @@ def main():
                     help="play the whole episode from the hammer at rest on the table (grasp, lift, strike)")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed of the real-time part (--episode)")
     ap.add_argument("--size", type=float, default=5.0, help="panel size (inches)")
+    ap.add_argument("--wide", action="store_true", help="view of the whole scene: robot from its base, table, hammer, gauge (no floor: the table is a "
+                         "box that the simulation holds 23 cm above the robot's base plane)")
+    ap.add_argument("--aspect", type=float, default=0.95, help="figure height / width per panel")
     ap.add_argument("--limit", type=int, default=None, help="render only the first N frames (preview)")
     args = ap.parse_args()
     recs = []
@@ -480,7 +485,7 @@ def main():
             r.env, r.rule = args.env, f"env {args.env} (chosen by hand)"
         recs.append(r)
     render(recs, args.out, args.pre, args.post, args.slow, args.slow_factor, args.fps, limit=args.limit,
-           half=args.half, elev=args.elev, zoom=args.zoom, dpi=args.dpi, lift=args.lift, episode=args.episode, speed=args.speed,
+           half=args.half, elev=args.elev, zoom=args.zoom, dpi=args.dpi, lift=args.lift, episode=args.episode, speed=args.speed, wide=args.wide, aspect=args.aspect,
            size=args.size)
 
 

@@ -2580,7 +2580,11 @@ so they also hold the grasp. With `--episode` the video plays from the hammer at
 drop) to 0.6 s after contact at the given speed, then the same slow motion around contact, with a wider view and a
 label naming the stage (grasp / lift and carry to the start pose / strike / contact; from the recorded hammer height,
 the MOVE phase start and the contact step). v4.1, v\* 0.4 m/s, env 7: lifted at 0.57 s, strike starts at 2.32 s,
-contact at 2.57 s (`v41_full_episode.mp4`).
+contact at 2.57 s (`v41_full_episode.mp4`). `--wide` frames the whole scene instead (robot from its base, table,
+hammer, gauge; `--half 0.55 --lift 0.15 --zoom 1.45 --elev 12`, `v41_full_episode_wide.mp4`). No floor is drawn: the
+table is a 0.475 x 0.4 x 0.3 m box that the simulation holds 0.23-0.53 m above the robot's base plane.
+The recorded arm motion is smooth (no velocity reversals of links 4 and 7 up to contact; deviation from a 15-step
+moving average 3-6 mm rms); v4.1 moves its wrist about twice as fast as the released policy (mean 0.22 vs 0.10 m/s).
 
 Caption for slides / report: "Rendered offline from recorded Isaac Gym simulation states (60 Hz)."
 
