@@ -40,7 +40,7 @@ deceleration and velocity changes at contact, none of which the released model w
 | DexToolBench v4 / v4.1 | 24 pairs × 10 episodes, static pose goals, as section 18 | v4 95.7%, v4.1 96.4% (released 92.4%, v2 95.4%): no forgetting; spatula the only weaker category (v4.1 flat_spatula serve_plate 18.8%) | 30 |
 | v4.2 | From v4.1: accelerating / decelerating steps and 0.15 s after them pay 5 × the tracking reward; 1-4 speed changes inside most blocks (slow / fast plateaus, stop and go); arm exploration σ 1.3 → 0.5; level grid 0.25 for speed | Pilot (2000 epochs): decelerating \|dv\| at level 1 0.139 → 0.130 m/s (target ≤ 0.10); lost rate on its own blocks 0.28 → 0.36. Ablations: the decelerating gain comes from the phase weighting; every run (any change left out) loses robustness. Control run postponed | 31–31.2 |
 | Actuation-limit test | v4.1 at level 1 with the arm replaced by a scripted controller that knows the reference (16 settings) while moving: can any arm command stop much better than 0.139 m/s? | Job 13: the scripted arm could not even cruise (inconclusive). Offline review: the arm could track level 1 far better (floor ~0.01 m/s vs 0.14); the level-1 reward kernels (σ annealed to the success thresholds) are flat over the policy's errors; half-step timing error in the velocity comparison | 32–32.1 |
-| v4.3 | From v4.1: wide + narrow tracking kernels (the wide half keeps paying for improvement at level 1), phase weighting 5 ×, the timing fix; against a control run (v4.1 continued as long, timing fix only) | Smoke test (job 24427443) passed: 20 tests, settings as intended, wide kernels active (mixed q above narrow q), no NaN, checkpoints saved. **Both A100 runs next** | 33 |
+| v4.3 | From v4.1: wide + narrow tracking kernels (the wide half keeps paying for improvement at level 1), phase weighting 5 ×, the timing fix; against a control run (v4.1 continued as long, timing fix only) | v4.3 no better than the control at level 1; the control (v4.1 continued at full difficulty) tracks better (decelerating \|dv\| 0.147 → 0.117) but both lost the speed-controlled strike (slope ≈ 0). **Final model: v4.1** | 33–33.2 |
 
 Deferred: Leo's sweep task; a pose-only control run (only if v4 beats the released model on force tasks); higher top
 speeds.
@@ -2567,3 +2567,27 @@ The compute nodes have no graphics (cameras are off), so the video is made in tw
    CPU test: `tests/test_render_strike.py` (synthetic recording from the robot's forward kinematics).
 
 Caption for slides / report: "Rendered offline from recorded Isaac Gym simulation states (60 Hz)."
+
+### 33.2 Final evaluation: v4.1 stays the final model
+
+Deterministic play (exact velocity-window centre for all three, epoch 2250 of both new runs):
+
+| | v4.3 | control (v4.1 continued at full difficulty) | v4.1 |
+|---|---|---|---|
+| level 0: track / lost / static, decelerating \|dv\| | 0.807 / 0.022 / 0.972, 0.053 | 0.804 / 0.013 / 0.968, 0.052 | 0.806 / 0.018 / 0.968, 0.052 |
+| level 1: track / lost / static | 0.109 / 0.398 / 0.906 | 0.110 / 0.396 / 0.942 | 0.123 / 0.386 / 0.933 |
+| level 1: failed blocks, decelerating \|dv\| | 15.3%, 0.135 | 8.8%, **0.117** | 10.4%, 0.147 |
+
+Strike evaluation (per policy, mallet on the gauge: slope of v_c on v\*, median speed error, speed-accurate strikes):
+v4.1 0.95 / 0.10 / 0.69; `v41_check` (v4.1 again with the current code, jobs 24432659-60) 0.95 / 0.10 / 0.69,
+identical, so the code is not the cause; **v4.3 -0.09 / 0.60 / 0.00; control -0.03 / 0.83 / 0.00**: both strike at
+~0.12-0.14 m/s whatever v\* is, like the released model.
+
+1. The reward changes of v4.3 did not beat the control at level 1 (the criterion of sec. 33 failed).
+2. Continuing v4.1's training at full difficulty for 8 h improved tracking at level 1 (decelerating |dv| 0.147 ->
+   0.117, failed blocks 10.4% -> 8.8%) but **both continued runs lost the speed-controlled strike**. Common to the
+   two: 8 h more of training from v4.1 epoch 2250 with L_max 1 from the start, and the velocity-window timing fix in
+   the reward. Which of these causes it was not tested; the strike is not among the training blocks (a set pose, then
+   a straight stroke into a surface), so more training on the trajectory blocks can move the policy away from it.
+3. **v4.1 (52_v41_a100 epoch 2250) remains the final model**: the only one with speed-controlled strikes and complete
+   evaluations (sec. 28-30). DexToolBench of v4.3 timed out unfinished and was not repeated.
