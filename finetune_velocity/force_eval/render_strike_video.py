@@ -206,7 +206,7 @@ def urdf_visuals(urdf_path, bodies, cell):
 
 # ------------------------------------------------------------------------------------------------------------- scene
 class Recording:
-    def __init__(self, path, label):
+    def __init__(self, path, label, detail=1.0):
         d = np.load(path, allow_pickle=False)
         self.poses = d["poses"]  # (T, envs, bodies, 7)
         self.meta = json.loads(str(d["meta"]))
@@ -220,8 +220,9 @@ class Recording:
             if urdf is None:
                 continue
             # decimation: coarse for the large smooth arm links, finer for the hand and the hammer, coarser ghost
-            cell = {"robot": lambda link: 0.015 if "iiwa14" in link else 0.006, "object": 0.004,
-                    "goal_object": 0.008}.get(name, 0.002)
+            # detail: 1 = these cells, 0 = the URDF meshes at full resolution
+            cell = {"robot": lambda link: detail * (0.015 if "iiwa14" in link else 0.006), "object": detail * 0.004,
+                    "goal_object": detail * 0.008}.get(name, detail * 0.002)
             for body, link, V, F in urdf_visuals(urdf, set(a["bodies"]), cell):
                 rgb = COLORS.get(name, (0.6, 0.6, 0.6))
                 if name == "robot" and ("left" in link.lower() or "sharpa" in link.lower() or "hand" in link.lower()):
@@ -281,17 +282,21 @@ class Recording:
         return np.concatenate(tris), np.concatenate(cols)
 
 
+FILL = np.array([-0.6, 0.5, 0.3]) / np.linalg.norm([-0.6, 0.5, 0.3])
+
+
 def shade(tris, cols, light):
+    """Flat shading: ambient + a key light + a weaker fill light from the other side (two-sided faces)."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     n /= np.linalg.norm(n, axis=1, keepdims=True).clip(min=1e-12)
-    k = 0.35 + 0.65 * np.abs(n @ light)
+    k = 0.28 + 0.62 * np.abs(n @ light) + 0.22 * np.abs(n @ FILL)
     out = cols.copy()
     out[:, :3] = (cols[:, :3] * k[:, None]).clip(0, 1)
     return out
 
 
 def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5.0, keep_frames=False, limit=None,
-           half=0.20, elev=18.0, lift=0.10, zoom=1.35):
+           half=0.20, elev=18.0, lift=0.10, zoom=1.35, dpi=180):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -308,7 +313,7 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
     if limit:
         plan = plan[:limit]
     tmp = Path(tempfile.mkdtemp(prefix="strike_frames_"))
-    fig = plt.figure(figsize=(size * len(recs), size * 0.95), dpi=110)
+    fig = plt.figure(figsize=(size * len(recs), size * 0.95), dpi=dpi)
     fig.subplots_adjust(left=0.0, right=1.0, bottom=0.06, top=0.86, wspace=0.0)
     axes = [fig.add_subplot(1, len(recs), i + 1, projection="3d") for i in range(len(recs))]
     # camera per panel: centred above the contact point, looking across the robot -> fixture line
@@ -334,7 +339,9 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
             t = int(np.clip(r.contact_step() + k, 0, len(r.poses) - 1))
             tris, cols = r.triangles(t)
             fc = shade(tris, cols, light)
-            ax.add_collection3d(Poly3DCollection(tris, facecolors=fc, edgecolors=fc, linewidths=0.3,
+            ec = fc.copy()
+            ec[ec[:, 3] < 1, 3] = 0.0  # no edges on the translucent goal hammer (they would stack into a mesh)
+            ax.add_collection3d(Poly3DCollection(tris, facecolors=fc, edgecolors=ec, linewidths=0.2,
                                                  zsort="average"))
             ref = r.ref_head
             ax.plot(ref[:, 0], ref[:, 1], ref[:, 2], "--", color=(0.1, 0.5, 0.1), lw=1.0)
@@ -391,17 +398,20 @@ def main():
     ap.add_argument("--half", type=float, default=0.20, help="half width of the view box (m)")
     ap.add_argument("--elev", type=float, default=18.0)
     ap.add_argument("--zoom", type=float, default=1.35)
+    ap.add_argument("--detail", type=float, default=0.0,
+                    help="mesh decimation: 0 = full URDF meshes, 1 = coarse (fast previews)")
+    ap.add_argument("--dpi", type=int, default=180)
     ap.add_argument("--limit", type=int, default=None, help="render only the first N frames (preview)")
     args = ap.parse_args()
     recs = []
     for spec in args.recordings:
         path, _, label = spec.partition(":")
-        r = Recording(path, label or Path(path).stem)
+        r = Recording(path, label or Path(path).stem, detail=args.detail)
         if args.env is not None:
             r.env, r.rule = args.env, f"env {args.env} (chosen by hand)"
         recs.append(r)
     render(recs, args.out, args.pre, args.post, args.slow, args.slow_factor, args.fps, limit=args.limit,
-           half=args.half, elev=args.elev, zoom=args.zoom)
+           half=args.half, elev=args.elev, zoom=args.zoom, dpi=args.dpi)
 
 
 if __name__ == "__main__":
