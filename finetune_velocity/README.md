@@ -2586,6 +2586,8 @@ table is a 0.475 x 0.4 x 0.3 m box that the simulation holds 0.23-0.53 m above t
 The recorded arm motion is smooth (no velocity reversals of links 4 and 7 up to contact; deviation from a 15-step
 moving average 3-6 mm rms); v4.1 moves its wrist about twice as fast as the released policy (mean 0.22 vs 0.10 m/s).
 
+`--slow 0` leaves out the slow-motion replay (for real-time clips, e.g. `--episode --speed 1 --slow 0`).
+
 Caption for slides / report: "Rendered offline from recorded Isaac Gym simulation states (60 Hz)."
 
 ### 33.2 Final evaluation: v4.1 stays the final model

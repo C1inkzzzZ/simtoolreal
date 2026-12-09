@@ -365,8 +365,9 @@ def render(recs, out, pre=1.5, post=0.6, slow=0.4, slow_factor=4, fps=30, size=5
         for k in range(-round(pre / dt), round(post / dt) + 1, step_rt):
             plan.append((k, False))
     reps = max(1, round(slow_factor * step_rt))  # frames per recorded step in slow motion
-    for k in range(-round(slow / 2 / dt), round(slow / 2 / dt) + 1):
-        plan += [(k, True)] * reps
+    if slow > 0:  # --slow 0: no slow-motion replay
+        for k in range(-round(slow / 2 / dt), round(slow / 2 / dt) + 1):
+            plan += [(k, True)] * reps
     if limit:
         plan = plan[:limit]
     tmp = Path(tempfile.mkdtemp(prefix="strike_frames_"))
