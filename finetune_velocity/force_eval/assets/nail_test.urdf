@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- Measurement test (devlog section 29): a nail on a vertical prismatic joint (0 = start, -0.03 = fully driven),
+     held by a force-limited velocity drive (set at runtime). Boxes, since PhysX has no exact cylinder. -->
+<robot name="nail_test">
+  <link name="base">
+    <inertial><mass value="1.0"/><inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/></inertial>
+  </link>
+  <link name="nail">
+    <inertial><mass value="0.03"/><inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-6"/></inertial>
+    <collision><origin xyz="0 0 -0.002"/><geometry><box size="0.016 0.016 0.004"/></geometry></collision>
+    <!-- the shaft is visual only: under the evaluation's contact point it would reach the table top (P is 6.5 cm above
+         it) and the table would stop the nail; the hammer only ever touches the head -->
+    <visual><origin xyz="0 0 -0.034"/><geometry><box size="0.006 0.006 0.06"/></geometry></visual>
+    <visual><origin xyz="0 0 -0.002"/><geometry><box size="0.016 0.016 0.004"/></geometry></visual>
+  </link>
+  <joint name="nail_slide" type="prismatic">
+    <parent link="base"/><child link="nail"/><origin xyz="0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-0.03" upper="0.0" effort="1000" velocity="10"/>
+  </joint>
+</robot>

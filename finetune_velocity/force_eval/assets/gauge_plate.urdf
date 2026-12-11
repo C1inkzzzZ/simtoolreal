@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<!-- Force gauge (devlog section 29), 10 x 10 cm (16 cm in the first validation run: the size does not change the
+     measurement, and a smaller plate stays clear of the hammer's start pose on the table): a plate on a vertical prismatic joint; at runtime its position drive is a spring
+     and damper (stiffness K, damping C), so the support force K*x + C*v is known from the joint state. -->
+<robot name="gauge_plate">
+  <link name="base">
+    <inertial><mass value="1.0"/><inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/></inertial>
+  </link>
+  <link name="plate">
+    <inertial><mass value="0.5"/><inertia ixx="0.00042" ixy="0" ixz="0" iyy="0.00042" iyz="0" izz="0.00083"/></inertial>
+    <collision><origin xyz="0 0 -0.006"/><geometry><box size="0.10 0.10 0.012"/></geometry></collision>
+    <visual><origin xyz="0 0 -0.006"/><geometry><box size="0.10 0.10 0.012"/></geometry></visual>
+  </link>
+  <joint name="plate_slide" type="prismatic">
+    <parent link="base"/><child link="plate"/><origin xyz="0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-0.05" upper="0.05" effort="10000" velocity="10"/>
+  </joint>
+</robot>

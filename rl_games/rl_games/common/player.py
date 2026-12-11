@@ -320,6 +320,9 @@ class BasePlayer(object):
         self.wait_for_checkpoint()
 
         need_init_rnn = self.is_rnn
+        # Observations are kept only for save_obs: appending every step's GPU obs tensor otherwise grows memory
+        # without bound (a 384-env play run filled a 4.75 GB MIG slice after ~8000 steps).
+        keep_obs = self.player_config.get('save_obs', False)
         obs_buffer = []
         for _ in range(n_games):
             if games_played >= n_games:
@@ -344,7 +347,8 @@ class BasePlayer(object):
             for n in range(self.max_steps):
                 if n % 500 == 0:
                     print(f"Step {n} of {self.max_steps}")
-                obs_buffer.append(obses)
+                if keep_obs:
+                    obs_buffer.append(obses)
                 if self.evaluation and n % self.update_checkpoint_freq == 0:
                     self.maybe_load_new_checkpoint()
 
@@ -419,16 +423,18 @@ class BasePlayer(object):
                     sum_game_res += game_res
                     if batch_size//self.num_agents == 1 or games_played >= n_games:
                         break
-            obs_buffer.append(obses)
-        
-        obs_buffer = torch.stack(obs_buffer)
-        if self.intr_reward_coef_embd is not None:
-            assert len(obs_buffer.shape) == 3
-            obs_buffer = obs_buffer[:,:,:-self.intr_reward_coef_embd.shape[1]]
+            if keep_obs:
+                obs_buffer.append(obses)
+
+        if keep_obs:
+            obs_buffer = torch.stack(obs_buffer)
+            if self.intr_reward_coef_embd is not None:
+                assert len(obs_buffer.shape) == 3
+                obs_buffer = obs_buffer[:,:,:-self.intr_reward_coef_embd.shape[1]]
         
         pickle.dump(rigid_body_state_tracker, open(f'{self.loaded_checkpoint}.rigid_body_state.pkl', 'wb'))
         
-        if self.player_config.get('save_obs', False):
+        if keep_obs:
             with open(f'{self.loaded_checkpoint}.obs.pkl', 'wb') as f:
                 pickle.dump(obs_buffer.detach().cpu().numpy(), f)
 
