@@ -7,7 +7,7 @@ Velocity fine-tuned policies: pass --fixed-level <final vel/level of training> s
 was trained with. Fixed goal trajectories turn velocity goals off automatically (all goals static, v_g = 0).
 Trajectory / timed policies (v3, v4, v4.1; task SimToolRealTrajectory*): the level is frozen in
 task.env.trajectory.curriculum (their curriculum), chosen from the config's task_name; their arm speed (x3.45) is the
-same at every level, and with fixed goals every goal is a static goal (phase PLAIN, README section 30).
+same at every level, and with fixed goals every goal is a static goal (phase PLAIN, devlog section 30).
 
 Examples:
   python finetune_velocity/run_dextoolbench_eval.py --name pretrained --config pretrained_policy/config.yaml \

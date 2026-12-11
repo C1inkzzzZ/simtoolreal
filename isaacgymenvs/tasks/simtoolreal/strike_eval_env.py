@@ -1,4 +1,4 @@
-"""Force-task evaluation environments (README section 29). Evaluation only: never used for training.
+"""Force-task evaluation environments (devlog section 29). Evaluation only: never used for training.
 
 Both add a fixture under the strike's contact point P in every env (finetune_velocity/force_eval/assets):
   gauge  a plate on a vertical spring + damper (prismatic joint, position drive K, C); the support force comes from the

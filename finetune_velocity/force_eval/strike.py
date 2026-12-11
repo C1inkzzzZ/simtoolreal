@@ -1,4 +1,4 @@
-"""Strike reference traces for the force-task evaluation (README section 29). numpy only.
+"""Strike reference traces for the force-task evaluation (devlog section 29). numpy only.
 
 A strike, in world coordinates (z up), for a hammer from DexToolBench:
   hold   the hammer at the top pose (face down, straight above the contact point P) for `hold_s`
@@ -8,12 +8,12 @@ A strike, in world coordinates (z up), for a hammer from DexToolBench:
          m past P (2 cm, the same as the released model's last pose goal with --beyond 0.02). The strike goes through
          the surface, as in Leo's tasks: a reference that stopped at the surface would show the timed policies a stop in
          their preview (0.1 / 0.25 / 0.5 s ahead) and they would slow down before contact, i.e. place the hammer instead
-         of striking (README section 29.4)
+         of striking (devlog section 29.4)
   rest   the reference stays at the final pose for `rest_s`
 The orientation stays the strike orientation throughout: a pure translation, so the head and the face move together
 and the head never exceeds v*. (A first version tilted the head back 25 deg at the top and unwound the tilt during the
 acceleration; at low v* that took only 0.07 s, an angular rate near 10 rad/s, and the head reached 0.41 m/s for a
-0.2 m/s strike, outside what v4.1 was trained on. README section 29.3.)
+0.2 m/s strike, outside what v4.1 was trained on. devlog section 29.3.)
 
 The struck surface is horizontal (normal +z). At contact the hammer has the strike orientation: face normal pointing
 down, handle direction taken from the bottoms of the human DexToolBench swing_down demos (where the policies already
@@ -227,7 +227,7 @@ def approach_goals(hammer_name: str, lift_pose, top_pose, rise: float = 0.10, sp
     goals are ~4 cm apart). Returns the goals after the lift pose up to and including the top pose.
 
     Why: going from the lift pose straight to the top pose (two goals 17 cm apart) let the released policy swing the
-    head low, and it hit the gauge plate's edge before the strike in 50-75% of the envs (README section 29.3)."""
+    head low, and it hit the gauge plate's edge before the strike in 50-75% of the envs (devlog section 29.3)."""
     pts = collision_points(HAMMERS[hammer_name])
     lift, top = np.asarray(lift_pose, float), np.asarray(top_pose, float)
     up = lift + np.r_[0, 0, rise, 0, 0, 0, 0]

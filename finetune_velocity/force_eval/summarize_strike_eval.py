@@ -1,9 +1,9 @@
-"""Force-task evaluation: tables and scores over all strike runs (README sections 29.3-29.5).
+"""Force-task evaluation: tables and scores over all strike runs (devlog sections 29.3-29.5).
 
 Reads every <dir>/*.json written by run_strike_eval.py (strike goals only). The project's question is whether velocity
 information lets a policy strike: arrive at a commanded speed v*, rather than place the hammer. The strike is measured
 from the hammer's motion, independent of the fixture and of the pressing after contact (which dominates every fixture
-reading at these speeds, README section 29.5). Per policy, hammer, fixture and v*:
+reading at these speeds, devlog section 29.5). Per policy, hammer, fixture and v*:
 
 - rates: reached the top pose, struck (first contact after the start), dropped the hammer after the start, and the
   median time from contact to the drop;

@@ -1,5 +1,5 @@
 # Trajectory-goal settings, merged into task.env.trajectory by launch_from_pretrained.py --task trajectory.
-# Design and rationale: README section 14. Every value can be overridden, e.g. task.env.trajectory.motionBlockProb=0.5
+# Design and rationale: devlog section 14. Every value can be overridden, e.g. task.env.trajectory.motionBlockProb=0.5
 
 motionBlockProb: 0.6        # new goals that start a motion block; the rest are official static goals (40% static)
 passBudget: 1.0             # all moving waypoints of a block together pay up to passBudget * reachGoalBonus
@@ -10,7 +10,7 @@ chainProb: 0.75             # after an end stop, start the next block right ther
                             # only 16-19% moving steps at level 0
 
 
-# v3.1 (README section 20)
+# v3.1 (devlog section 20)
 velWindow: 3                # control steps (1/60 s each) over which the head velocity is averaged for reward, success
                             # and observation; v3 used 1, and its velocity error was dominated by jitter
 denseVelPenalty: 6.0        # every moving step pays -denseVelPenalty * min(|v - v_g| / max(|v_g|, vFloor), denseVelCap)
@@ -21,11 +21,11 @@ omegaLever: 0.1             # m. Pilot: the tool turned at ~1.8 rad/s on level-0
 previewOffsets: [3, 7]      # goal_preview: waypoints 3 and 7 ahead of the current one (goal_lookahead is 1 ahead)
 goalLeadWaypoints: 0        # while moving, show the waypoint this many ahead as the goal pose (official goal obs and
                             # keypoint reward); passing / success / velocity terms still use the current waypoint.
-                            # Test for stop-and-go (README section 20): the official policy brakes at every goal it nears
+                            # Test for stop-and-go (devlog section 20): the official policy brakes at every goal it nears
 goalSlide: false            # while moving, the shown goal slides continuously ~one spacing ahead of the head instead of
-                            # jumping 3 cm at every waypoint (README section 20)
+                            # jumping 3 cm at every waypoint (devlog section 20)
 
-# Time-indexed reference (task `timed`, SimToolRealTrajectoryTimed, README section 23). The keys above still apply
+# Time-indexed reference (task `timed`, SimToolRealTrajectoryTimed, devlog section 23). The keys above still apply
 # (blocks, chaining, sampler, arm multiplier, velocity window, abandonDist, curriculum); the moving part follows a clock.
 timed:
   previewSteps: [6, 15, 30]  # control steps ahead (0.1 / 0.25 / 0.5 s): goal_lookahead, then goal_preview
@@ -37,17 +37,18 @@ timed:
   sigmaV: [0.5, 0.15]        # fraction of the reference speed (Leo: 0.5)
   epsKp: [0.06, 0.01]        # tracking success: keypoint distance <= epsKp ...
   epsV: [0.4, 0.15]          # ... and |v - v_ref| < epsV max(|v_ref|, vFloor)
-  # v4.2 / v4.3 (README sections 31, 33); all off here, so v4.1 trains as before
+  # v4.2 / v4.3 (devlog sections 31, 33); all off here, so v4.1 trains as before
   phaseWeight: 1.0           # weight of accelerating / decelerating steps and the settle window after them
   wideShare: 0.0             # tracking kernels: (1 - wideShare) x narrow (sigmaPos / sigmaV above) + wideShare x wide
   sigmaPosWide: 0.05         # m, wide position kernel (= level 0's sigmaPos)
   sigmaVWide: 0.5            # wide velocity kernel (= level 0's sigmaV)
-  legacyVelCentre: false     # true: compare the windowed head velocity with v_ref half a step too recently (v3.1-v4.2;
-                             # README 32.1). false: at the window's true centre, for every policy evaluated
+  legacyVelCentre: true      # true (V1-V5): compare the windowed head velocity with v_ref half a step too recently, as
+                             # V3-V5 were trained and evaluated (Table VIII); false: at the window's true centre (the
+                             # later fix of docs/devlog.md section 32.1, used only by the archived v4.3 runs)
 # sampler constants (trajectory_goals.TrajParams)
 spacing: 0.0075             # m between waypoints (was 0.03). The waypoints cap the realised acceleration at about
                             # v^2 / (2 spacing): with 3 cm, abrupt ramps only reached ~2.4 m/s^2 (median max
-                            # deceleration at level 1); with 0.75 cm, 4.1 m/s^2 (README section 24)
+                            # deceleration at level 1); with 0.75 cm, 4.1 m/s^2 (devlog section 24)
 kMax: 192                   # waypoints per block at most (spacing is widened for longer blocks)
 downFrac: 0.5               # blocks (from a fresh set pose) whose start direction is steep downward; chained blocks use 0,
                             # so with chainProb 0.75 about 1/4 of blocks are fresh and ~12% of all blocks start downward
@@ -58,8 +59,8 @@ tries: 16                   # sampling attempts per block (smoke 2: 23-32% infea
 # (start, end) values, interpolated by the curriculum level in [0, 1]
 vMax: [0.3, 0.4]            # m/s, peak head speed limit of a block. Up to 0.4 only (was 0.6): with the arm at x3.45 the
                             # released policy tops out at ~0.33-0.36 m/s, and x6 made level-0 tracking much worse
-                            # (README section 24); faster goals cannot be followed by a time-indexed reference
-aMax: [3.0, 6.0]            # m/s^2 along the path: abrupt speed-ups and stops at higher levels (README section 24)
+                            # (devlog section 24); faster goals cannot be followed by a time-indexed reference
+aMax: [3.0, 6.0]            # m/s^2 along the path: abrupt speed-ups and stops at higher levels (devlog section 24)
 abruptFrac: [0.0, 0.5]      # share of ramps (speed-up and slow-down separately) made as short as aMax allows
 rampUpMin: [0.15, 0.05]     # shortest speed-up ramp, as a fraction of the block's path
 rampDownMin: [0.15, 0.05]   # shortest slow-down ramp (short = strike-like stop)
@@ -81,7 +82,7 @@ armSpeedMult: [3.45, 3.45]  # multiplies the arm joint-target speed. Constant (v
 curriculum:
   initLevel: 0.0
   fixedLevel: null          # freeze (evaluation, ablations); also turns off mixLevels and the schedule
-  # timed task only (README section 27). "schedule": the upper limit L_max rises from initLevel to 1 over rampSteps
+  # timed task only (devlog section 27). "schedule": the upper limit L_max rises from initLevel to 1 over rampSteps
   # control steps (16 per epoch); "success": the rules below (step / upThreshold / ...), as in the v4 main run, where
   # the sampled-action success never reached upThreshold and the level stayed at 0
   mode: schedule

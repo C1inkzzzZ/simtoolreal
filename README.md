@@ -2,6 +2,11 @@
 
 [Project Page](https://simtoolreal.github.io/)
 
+> **CMSC848X project: velocity goals for SimToolReal (Isaac Gym).** This fork adds a target velocity to SimToolReal's
+> goals and fine-tunes the released policy on force-related tasks. Our code, checkpoints (V1-V5), evaluation scripts
+> and results are described in [`finetune_velocity/README.md`](finetune_velocity/README.md). Everything below is
+> SimToolReal's original documentation.
+
 https://github.com/user-attachments/assets/e2d0db98-2e31-46aa-9480-c4c6f4a48f7d
 
 # Overview

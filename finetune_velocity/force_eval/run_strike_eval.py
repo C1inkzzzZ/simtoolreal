@@ -1,4 +1,4 @@
-"""Force-task evaluation, step 3: one policy strikes the force gauge or the nail (README section 29).
+"""Force-task evaluation, step 3: one policy strikes the force gauge or the nail (devlog section 29).
 
 The environment is built exactly as dextoolbench/eval_isaacgym.py builds it (its `build_overrides`: same table, start
 pose, noise and perturbation settings, success rule), with these changes only: several envs, the strike's goals, and
@@ -71,7 +71,7 @@ def main():
     ap.add_argument("--speed", type=float, default=0.3)
     ap.add_argument("--beyond", type=float, default=0.0, help="pose policies: last goal this far past the surface")
     ap.add_argument("--hold", type=float, default=20.0,
-                    help="nail hold force (N) (README sections 29.4-29.5)")
+                    help="nail hold force (N) (devlog sections 29.4-29.5)")
     ap.add_argument("--K", type=float, default=900.0, help="gauge stiffness (N/m)")
     ap.add_argument("--rise", type=float, default=0.10, help="approach height above the lift and top poses (m)")
     ap.add_argument("--envs", type=int, default=32)
@@ -89,7 +89,7 @@ def main():
                     help="check: write env 0's per-step obs, actions, success count, keypoint distance and object pose")
     ap.add_argument("--record", default=None,
                     help="video: write the pose of every rigid body of the first --record-envs envs at every control "
-                         "step to this .npz (render offline with render_strike_video.py; README section 34)")
+                         "step to this .npz (render offline with render_strike_video.py; devlog section 34)")
     ap.add_argument("--record-envs", type=int, default=8)
     args = ap.parse_args()
     device = "cuda"

@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Measurement test (README section 29): a nail on a vertical prismatic joint (0 = start, -0.03 = fully driven),
+<!-- Measurement test (devlog section 29): a nail on a vertical prismatic joint (0 = start, -0.03 = fully driven),
      held by a force-limited velocity drive (set at runtime). Boxes, since PhysX has no exact cylinder. -->
 <robot name="nail_test">
   <link name="base">

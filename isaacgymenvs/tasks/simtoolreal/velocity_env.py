@@ -2,7 +2,7 @@
 
 Only behaviour that the velocity goals need is changed; everything else (assets, domain randomization, delays, the
 official reward terms, the static "hold" success rule) is inherited unchanged from SimToolReal. The design and the
-reason for every change are written up in finetune_velocity/README_zh.md (Chinese) and README.md (English).
+reason for every change are written up in finetune_velocity/docs/devlog.md.
 
 Goal kinds (self.goal_kind):
   STATIC  official goal (v_g = 0): success after successSteps steps within successTolerance * keypointScale,
@@ -235,7 +235,7 @@ class SimToolRealVelocity(SimToolReal):
     # ------------------------------------------------------------------------------------------------------------------
     def _extra_obs_type_sizes(self) -> dict:
         # goal_velocity: v_g, v_head, v_head - v_g (each 3, divided by obsVelScale m/s). Policy and critic.
-        # velocity_phase: one-hot (lead-in, strike). Critic only (stateList), see README.
+        # velocity_phase: one-hot (lead-in, strike). Critic only (stateList), see finetune_velocity/docs/devlog.md.
         return {"goal_velocity": 9, "velocity_phase": 2}
 
     def _add_extra_obs(self, obs_dict: dict) -> None:

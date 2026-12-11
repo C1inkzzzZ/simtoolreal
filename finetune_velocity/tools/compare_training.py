@@ -1,4 +1,4 @@
-"""Compare training runs from their `[trajectory] step` lines, segment by segment (README section 33).
+"""Compare training runs from their `[trajectory] step` lines, segment by segment (devlog section 33).
 
 Training statistics come from the sampled (exploring) actions over blocks of every level in [0, L_max], so they read
 worse than deterministic play and cannot be compared with play numbers; two runs trained the same way (v4.3 and its

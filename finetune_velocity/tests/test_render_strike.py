@@ -1,4 +1,4 @@
-"""CPU test of the offline strike renderer (render_strike_video.py, README section 34) on a synthetic recording: the
+"""CPU test of the offline strike renderer (render_strike_video.py, devlog section 34) on a synthetic recording: the
 robot posed by forward kinematics of its URDF (bodies as Isaac Gym keeps them with collapse_fixed_joints), the hammer
 moving down onto the gauge, the goal hammer, table and gauge. Checks mesh loading, the attachment of merged links,
 the env choice rule and that frames (and, with ffmpeg, an mp4) are written.

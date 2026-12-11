@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Force gauge (README section 29), 10 x 10 cm (16 cm in the first validation run: the size does not change the
+<!-- Force gauge (devlog section 29), 10 x 10 cm (16 cm in the first validation run: the size does not change the
      measurement, and a smaller plate stays clear of the hammer's start pose on the table): a plate on a vertical prismatic joint; at runtime its position drive is a spring
      and damper (stiffness K, damping C), so the support force K*x + C*v is known from the joint state. -->
 <robot name="gauge_plate">

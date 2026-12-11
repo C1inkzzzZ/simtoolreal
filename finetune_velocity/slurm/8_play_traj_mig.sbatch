@@ -14,7 +14,7 @@
 #SBATCH --mem=16G
 #SBATCH --time=00:25:00
 #SBATCH --output=logs/%x_%j.out
-# TASK: timed (default, time-indexed reference, README section 23) or trajectory (event-driven waypoints, v3)
+# TASK: timed (default, time-indexed reference, devlog section 23) or trajectory (event-driven waypoints, v3)
 source finetune_velocity/slurm/_common.sh
 # 768 envs ran out of the 4.75 GB of a MIG slice after ~7 min in play mode (jobs 24319336 / 24319337): use 384
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True

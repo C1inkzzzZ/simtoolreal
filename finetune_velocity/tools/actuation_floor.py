@@ -7,7 +7,7 @@ at a level) the action sequence that best tracks the reference velocity (least s
 controller knows the whole future) is found under these limits; its errors are then measured as the task measures
 them: phases by the reference acceleration (|a_ref| > 1 m/s^2), |dv| = |3-step average of the head speed - v_ref at
 the window centre|. Speed only (a straight path through one joint); real motion spreads over joints and turns.
-README section 32.1.
+devlog section 32.1.
 
     python finetune_velocity/tools/actuation_floor.py      (from the repo root; ~3 min on a CPU)
 """

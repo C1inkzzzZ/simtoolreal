@@ -352,7 +352,7 @@ def test_abrupt_ramps_are_steeper():
 
 
 def test_draw_block_levels():
-    """Per-block levels: on the 0.1 grid, within [0, L_max], spread over the whole range (README section 27)."""
+    """Per-block levels: on the 0.1 grid, within [0, L_max], spread over the whole range (devlog section 27)."""
     g = torch.Generator().manual_seed(0)
     lv = tg.draw_block_levels(20000, 0.73, "cpu", generator=g)
     assert float(lv.min()) == 0.0 and float(lv.max()) <= 0.73 + 1e-6
@@ -447,7 +447,7 @@ def test_tracking_kernel():
 
 
 def _v42_params(level, **kw):
-    """Sampler settings of trajectory.yaml + trajectory_v42.yaml at a level (README section 31)."""
+    """Sampler settings of trajectory.yaml + trajectory_v42.yaml at a level (devlog section 31)."""
     def lerp(a, b):
         return a + (b - a) * level
     d = dict(v_max=lerp(0.3, 0.4), bend_deg=lerp(0.0, 90.0), rot_max_deg=lerp(0.0, 150.0),

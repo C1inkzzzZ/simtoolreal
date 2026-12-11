@@ -1,4 +1,4 @@
-"""Average the `[trajectory] step` lines of deterministic play logs (README sections 25-28, 31).
+"""Average the `[trajectory] step` lines of deterministic play logs (devlog sections 25-28, 31).
 
 Each line covers only ~20 blocks, so single lines are noisy; compare runs on these means.
 
@@ -13,7 +13,7 @@ PAT = {
     "track_succ": r"track succ ([\d.]+)", "lost": r"lost ([\d.]+)", "d_cm": r" d ([\d.]+) cm",
     "omega": r"omega ([\d.]+)", "static_succ": r"static succ ([\d.]+)", "track_rew": r"track rew/step ([\d.]+)",
     "sat": r"sat ([\d.]+)", "cruise_slope": r"cruise slope ([-\d.]+)",
-    # v4.2 lines (README section 31)
+    # v4.2 lines (devlog section 31)
     "hard_dec_dv": r"decel \|dv\| ([\d.]+) m/s", "weighted": r"weighted share ([\d.]+)",
     "settle_dv": r"settle share [\d.]+ \|dv\| ([\d.]+)", "err_after_acc": r"speed err after accel ([-+\d.]+)",
     "err_after_dec": r"after decel ([-+\d.]+)", "change_blocks": r"blocks with speed changes ([\d.]+)",

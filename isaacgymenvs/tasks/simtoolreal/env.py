@@ -3099,7 +3099,7 @@ class SimToolReal(VecTask):
         # dof velocities
         obs_dict["joint_vel"] = self.arm_hand_dof_vel[:, :num_dofs]
         # prev action targets
-        # the robot's joints only: an env can have more (the force-task fixture's joint, README section 29); with the
+        # the robot's joints only: an env can have more (the force-task fixture's joint, devlog section 29); with the
         # robot alone (training) this is all of them, as before
         obs_dict["prev_action_targets"] = self.prev_targets[:, :num_dofs].clone()
         # palm pos

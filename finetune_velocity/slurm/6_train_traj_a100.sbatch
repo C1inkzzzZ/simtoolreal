@@ -1,5 +1,5 @@
 #!/bin/bash
-# Trajectory goals (full A100): README section 14. 24576 envs, starting from CKPT (v2 final or the released model;
+# Trajectory goals (full A100): devlog section 14. 24576 envs, starting from CKPT (v2 final or the released model;
 # missing obs terms are zero-widened automatically). Pass the start checkpoint and a run name:
 #   sbatch --export=ALL,NAME=40_traj_v1,CKPT=runs/31_vel_ft_v2/nn/last_31_vel_ft_v2_ep_3500_rew__10311.79_.pth \
 #       finetune_velocity/slurm/6_train_traj_a100.sbatch
@@ -14,14 +14,14 @@
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00
 #SBATCH --output=logs/%x_%j.out
-# TASK: timed (default, time-indexed reference, README section 23) or trajectory (event-driven waypoints, v3)
+# TASK: timed (default, time-indexed reference, devlog section 23) or trajectory (event-driven waypoints, v3)
 source finetune_velocity/slurm/_common.sh
-# NODR=1: official per-step randomization off; ARM=<x>: constant arm-speed multiplier (README section 22)
+# NODR=1: official per-step randomization off; ARM=<x>: constant arm-speed multiplier (devlog section 22)
 DR=""
 if [ -n "${NODR}" ]; then DR="--no-step-randomization"; fi
 if [ -n "${ARM}" ]; then DR="${DR} --arm-mult ${ARM}"; fi
-# TRAJCFG=<yaml>: merged over trajectory.yaml (v4.2: finetune_velocity/trajectory_v42.yaml); ARMSIGMA=<std>: arm
-# exploration std at the start (v4.2: 0.5); EPOCHS (default 3500). README section 31.
+# TRAJCFG=<yaml>: merged over trajectory.yaml (v4.2: finetune_velocity/archive/trajectory_v42.yaml); ARMSIGMA=<std>: arm
+# exploration std at the start (v4.2: 0.5); EPOCHS (default 3500). devlog section 31.
 if [ -n "${TRAJCFG}" ]; then DR="${DR} --trajectory-config ${TRAJCFG}"; fi
 if [ -n "${ARMSIGMA}" ]; then DR="${DR} --arm-sigma ${ARMSIGMA}"; fi
 python finetune_velocity/launch_from_pretrained.py --task ${TASK:-timed} --num-envs 24576 --name ${NAME:-40_traj_v1} \

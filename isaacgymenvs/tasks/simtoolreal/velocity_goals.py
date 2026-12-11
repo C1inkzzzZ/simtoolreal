@@ -5,7 +5,7 @@ Conventions follow the SimToolReal env:
   * the tool frame has its origin at the handle center, +x along the handle toward the head;
   * a goal pose is the pose of that frame (the official keypoints are built around it).
 
-See finetune_velocity/README_zh.md for why each choice was made.
+See finetune_velocity/docs/devlog.md for why each choice was made.
 """
 
 from dataclasses import dataclass
@@ -148,7 +148,7 @@ class VelocityCurriculum:
 
 @dataclass
 class ScheduledCurriculum:
-    """Upper difficulty limit that rises on a schedule (README section 27), for the timed trajectory task.
+    """Upper difficulty limit that rises on a schedule (devlog section 27), for the timed trajectory task.
 
     VelocityCurriculum moves on the training success rate, which is measured with sampled actions; in the v4 main run
     the exploration noise kept it at ~0.2 while the same policy reached 0.80 deterministically, so the level never

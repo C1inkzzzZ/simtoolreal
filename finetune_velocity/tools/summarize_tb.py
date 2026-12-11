@@ -1,4 +1,4 @@
-"""Training curves of a timed-task run from TensorBoard, averaged over equal segments (README sections 26-28).
+"""Training curves of a timed-task run from TensorBoard, averaged over equal segments (devlog sections 26-28).
 
     python finetune_velocity/tools/summarize_tb.py 52_v41_a100            # run name under runs/
     python finetune_velocity/tools/summarize_tb.py 52_v41_a100 --segments 4

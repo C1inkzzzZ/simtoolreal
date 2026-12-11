@@ -1,4 +1,4 @@
-"""Diagnostic (README section 29.3): run dextoolbench/eval_isaacgym.py unchanged, recording what run_strike_eval.py
+"""Diagnostic (devlog section 29.3): run dextoolbench/eval_isaacgym.py unchanged, recording what run_strike_eval.py
 --trace records (env 0's obs, actions, success count, keypoint distance, progress, object pose per step), so the two
 can be compared step by step with compare_traces.py.
 

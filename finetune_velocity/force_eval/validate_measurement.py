@@ -1,4 +1,4 @@
-"""Force-task evaluation, step 1: how to measure impact force in Isaac Gym (README section 29).
+"""Force-task evaluation, step 1: how to measure impact force in Isaac Gym (devlog section 29).
 
 No robot. Same physics settings as SimToolReal (60 Hz, 2 substeps, TGS, 8 position iterations). One env per case.
 

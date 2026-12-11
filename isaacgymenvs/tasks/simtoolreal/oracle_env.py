@@ -1,4 +1,4 @@
-"""Actuation-limit test (README section 32): the timed task with the arm driven by a scripted controller that knows the
+"""Actuation-limit test (devlog section 32): the timed task with the arm driven by a scripted controller that knows the
 reference, in play only.
 
 The envs are split into groups (env i -> group i % G). Group 0 is the loaded policy unchanged (the matched baseline).

@@ -1,4 +1,4 @@
-"""Scripted arm controller for the actuation-limit test (README section 32). Torch only (no Isaac Gym), CPU-testable.
+"""Scripted arm controller for the actuation-limit test (devlog section 32). Torch only (no Isaac Gym), CPU-testable.
 
 The question: how well can ANY arm command, given the same action pipeline as the policy, track the timed reference
 through an abrupt stop? The policy's arm action a in [-1, 1] moves the arm's joint targets by a * rate * dt per control

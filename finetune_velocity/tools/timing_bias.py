@@ -1,6 +1,6 @@
 """Velocity error of a PERFECT follower as the timed task measures it: head velocity (p_t - p_{t-3}) / (3 dt), compared
 with v_ref at tau_v = (clock - 1) dt (the code's 'window centre') vs the true centre (clock - 1.5) dt. And the
-velocity-reward kernel exp(-|dv| / (sigmaV max(|v_ref|, 0.1))) at level 1 (sigmaV 0.15) for these errors.README section 32.1.
+velocity-reward kernel exp(-|dv| / (sigmaV max(|v_ref|, 0.1))) at level 1 (sigmaV 0.15) for these errors.devlog section 32.1.
 
     python finetune_velocity/tools/timing_bias.py          (from the repo root)
 """

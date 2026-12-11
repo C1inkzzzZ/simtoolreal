@@ -1,4 +1,4 @@
-"""Render a strike video from recorded simulation states (README section 34). Offline: numpy, matplotlib, ffmpeg; no
+"""Render a strike video from recorded simulation states (devlog section 34). Offline: numpy, matplotlib, ffmpeg; no
 Isaac Gym, no GPU.
 
 `run_strike_eval.py --record <file>.npz` stores the pose of every rigid body (robot links, hand, hammer, goal hammer,

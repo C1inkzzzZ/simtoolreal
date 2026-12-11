@@ -1,6 +1,6 @@
 """The numpy parts of the strike evaluation (run_strike_eval.py), testable without Isaac Gym
 (finetune_velocity/tests/test_strike.py): the goals, the timed reference, and the per-env metrics from the recorded
-states. README section 29."""
+states. devlog section 29."""
 import re
 
 import numpy as np
@@ -94,7 +94,7 @@ def env_metrics(*, kind: str, fixture: str, hammer: str, P, idx_top, n_goals: in
     # contact: any point of the hammer's collision meshes over the fixture's struck part and within GEOM_TOL of its top
     # (which moves with the fixture), or the fixture moved. Not the fixture's motion alone: a light touch (the 48-g claw
     # hammer, or a placed hammer) moves the gauge less than TOUCH, and the 20-N nail not at all, so that contact was
-    # seen only once the arm pressed hard enough, too late to measure the speed it arrived with (README section 29.5)
+    # seen only once the arm pressed hard enough, too late to measure the speed it arrived with (devlog section 29.5)
     touch = x < -TOUCH
     lo, hi = st.fixture_box(fixture, P)
     pts = _points(hammer)

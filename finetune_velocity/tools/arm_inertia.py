@@ -1,5 +1,5 @@
 """Per-joint effective inertia (diagonal of the joint-space mass matrix) and head lever arm of the KUKA + Sharpa arm at
-the env's default arm pose, from the URDF. Tool: point mass at the palm + offset.README section 32.1.
+the env's default arm pose, from the URDF. Tool: point mass at the palm + offset.devlog section 32.1.
 
     python finetune_velocity/tools/arm_inertia.py assets/urdf/kuka_sharpa_description/iiwa14_left_sharpa_adjusted_restricted.urdf
 """

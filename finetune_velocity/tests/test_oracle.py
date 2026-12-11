@@ -1,4 +1,4 @@
-"""CPU tests of the scripted arm controller of the actuation-limit test (oracle_control.py, README section 32).
+"""CPU tests of the scripted arm controller of the actuation-limit test (oracle_control.py, devlog section 32).
 
     python finetune_velocity/tests/test_oracle.py
 """

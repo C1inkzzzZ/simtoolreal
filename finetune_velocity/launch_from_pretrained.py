@@ -5,9 +5,9 @@ cluster run, and starts rl_games training. Only the weights are loaded by defaul
 schedule, epoch 0), which is what fine-tuning needs.
 
 --task static    the official task (sanity runs; what 00_ft_sanity used).
---task velocity    SimToolRealVelocity: pose + velocity goals (finetune_velocity/velocity.yaml, README sections 3-13).
+--task velocity    SimToolRealVelocity: pose + velocity goals (finetune_velocity/velocity.yaml, devlog sections 3-13).
                    Adds the goal_velocity obs (policy + critic) and velocity_phase (critic).
---task trajectory  SimToolRealTrajectory: smooth trajectory goals (finetune_velocity/trajectory.yaml, README section 14).
+--task trajectory  SimToolRealTrajectory: smooth trajectory goals (finetune_velocity/trajectory.yaml, devlog section 14).
                    Additionally goal_lookahead and goal_preview (policy + critic) and traj_progress (critic).
 Both widen the checkpoint with zero weights for whatever obs terms it lacks (expand_checkpoint.py; cached next to the
 source checkpoint, so it works from the released model or from a velocity fine-tune), and by default train only the
@@ -51,7 +51,7 @@ TASKS = {
                      state=["goal_velocity", "velocity_phase"]),
     "trajectory": dict(name="SimToolRealTrajectory", obs=["goal_velocity", "goal_lookahead", "goal_preview"],
                        state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress", "goal_preview"]),
-    # time-indexed trajectory goals (README section 23): same inputs, different meaning of lookahead / preview
+    # time-indexed trajectory goals (devlog section 23): same inputs, different meaning of lookahead / preview
     "timed": dict(name="SimToolRealTrajectoryTimed", obs=["goal_velocity", "goal_lookahead", "goal_preview"],
                   state=["goal_velocity", "velocity_phase", "goal_lookahead", "traj_progress", "goal_preview"]),
 }
@@ -79,14 +79,14 @@ def parse_args():
     p.add_argument("--no-step-randomization", action="store_true",
                    help="turn off the official per-step randomization (random object forces / torques, action and "
                         "observation delays, object-pose delay and noise, joint-velocity noise), as the official "
-                        "DexToolBench evaluation does (README section 22)")
+                        "DexToolBench evaluation does (devlog section 22)")
     p.add_argument("--arm-mult", type=float, default=None,
                    help="trajectory task: constant arm-speed multiplier (overrides trajectory.yaml armSpeedMult)")
     p.add_argument("--trajectory-config", default=None,
                    help="trajectory tasks: a YAML file merged over trajectory.yaml (e.g. trajectory_v42.yaml)")
     p.add_argument("--arm-sigma", type=float, default=None,
                    help="exploration std of the 7 arm actions at the start: the checkpoint's learned log-std of those "
-                        "dims (every SAPG row) is lowered to log(arm_sigma) where it is higher (README section 31); "
+                        "dims (every SAPG row) is lowered to log(arm_sigma) where it is higher (devlog section 31); "
                         "weights load mode only")
     p.add_argument("overrides", nargs="*", help="extra key=value config overrides (values parsed as YAML)")
     return p.parse_args()

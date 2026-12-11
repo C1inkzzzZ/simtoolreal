@@ -1,4 +1,4 @@
-"""SimToolReal with time-indexed trajectory goals (v4). Design and rationale: finetune_velocity/README section 23.
+"""SimToolReal with time-indexed trajectory goals (v4). Design and rationale: finetune_velocity/docs/devlog.md section 23.
 
 Same blocks as SimToolRealTrajectory: static blocks, and motion blocks SET (hold) -> moving part -> END (hold), with
 chaining, the same sampler, observation slots, windowed head velocity and curriculum class. Only the moving part
@@ -17,7 +17,7 @@ changes:
   well, but that end stop cannot be completed before the scheduled end, so being lost never saves time.
 
 Why: with event-driven waypoints (SimToolRealTrajectory), reaching each waypoint sooner brought every later reward
-sooner, and the policy learned to rush (v_par 1.43 -> 1.63 in pilot 24319374, README section 22). With a clock, the
+sooner, and the policy learned to rush (v_par 1.43 -> 1.63 in pilot 24319374, devlog section 22). With a clock, the
 block takes the same time whatever the tool does, so only following the reference pays.
 """
 
@@ -48,17 +48,17 @@ TT_NAMES = [
     "cr_n", "cr_x", "cr_y", "cr_xx", "cr_xy", "cr_yy", "cs_n", "cs_x", "cs_y", "cf_n", "cf_x", "cf_y",
     "blocks_sampled", "blocks_infeasible", "blocks_started", "blocks_chained", "blocks_completed", "blocks_lost",
     "blocks_failed", "static_success", "static_fail",
-    # tracking by phase of the reference speed profile (README section 24): accelerating (a_ref > 1 m/s^2 along the
+    # tracking by phase of the reference speed profile (devlog section 24): accelerating (a_ref > 1 m/s^2 along the
     # path), steady (|a_ref| <= 1), decelerating (a_ref < -1): steps, |v - v_ref| (m/s) and lag (m) in each
     "ph_n_acc", "ph_dv_acc", "ph_lag_acc", "ph_n_std", "ph_dv_std", "ph_lag_std", "ph_n_dec", "ph_dv_dec", "ph_lag_dec",
-    # per-block difficulty (README section 27): sum of the levels of started blocks; hard blocks (level >= hardLevel):
+    # per-block difficulty (devlog section 27): sum of the levels of started blocks; hard blocks (level >= hardLevel):
     # started, lost, moving steps, tracking successes, decelerating steps and their |v - v_ref|
     "blk_lv_sum", "blk_hard_started", "hard_lost", "hard_steps", "hard_track", "hard_dec_n", "hard_dec_dv",
-    # v4.2 (README section 31): moving steps weighted by phaseWeight; settle window (settleSteps after an accelerating
+    # v4.2 (devlog section 31): moving steps weighted by phaseWeight; settle window (settleSteps after an accelerating
     # or decelerating phase): steps and |v - v_ref|, and the signed speed error (|v| along v_ref - |v_ref|) / |v_ref|
     # after an accelerating phase (> 0: overshoot) and after a decelerating one (> 0: still too fast)
     "w_steps", "st_n", "st_dv", "st_acc_n", "st_acc_err", "st_dec_n", "st_dec_err",
-    # v4.3 (README section 33): the narrow kernels alone (q_pos / q_v are the mixed ones when wideShare > 0)
+    # v4.3 (devlog section 33): the narrow kernels alone (q_pos / q_v are the mixed ones when wideShare > 0)
     "sum_qpos_n", "sum_qv_n",
 ]
 TT = {k: i for i, k in enumerate(TT_NAMES)}
@@ -73,13 +73,13 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         self.tm_w_pos = float(tm.get("wPos", 5.0))
         self.tm_w_vel = float(tm.get("wVel", 5.0))
         self.tm_omega_pen = float(tm.get("omegaPenalty", 0.0))
-        # v4.2 (README section 31): moving steps whose reference accelerates or decelerates (|a_ref| > phaseAccel m/s^2
+        # v4.2 (devlog section 31): moving steps whose reference accelerates or decelerates (|a_ref| > phaseAccel m/s^2
         # along the path, at the centre of the head-velocity window) and the settleSteps after such a phase pay
         # phaseWeight x the tracking reward. phaseWeight 1: off (v4.1)
         self.tm_phase_w = float(tm.get("phaseWeight", 1.0))
         self.tm_phase_acc = float(tm.get("phaseAccel", 1.0))
         self.tm_settle = int(tm.get("settleSteps", 9))
-        # v4.3 (README section 33): tracking kernels = (1 - wideShare) x the level's narrow kernel + wideShare x a wide
+        # v4.3 (devlog section 33): tracking kernels = (1 - wideShare) x the level's narrow kernel + wideShare x a wide
         # one (sigmaPosWide m, sigmaVWide x max(|v_ref|, vFloor)) that keeps a slope at level 1; 0: narrow only (v4.1).
         # legacyVelCentre: compare the windowed head velocity with v_ref half a step too recently (v3.1-v4.2)
         self.tm_wide_share = float(tm.get("wideShare", 0.0))
@@ -90,7 +90,7 @@ class SimToolRealTrajectoryTimed(SimToolRealTrajectory):
         # curriculum ranges of the tracking terms (override the event-driven ones of the same names)
         self.tm_ranges = {dst: tm[src] for src, dst in (("sigmaPos", "sigma_pos"), ("sigmaV", "sigma_v"),
                                                         ("epsKp", "eps_kp"), ("epsV", "eps_v")) if src in tm}
-        # Curriculum (README section 27). mode "success": VelocityCurriculum on the training tracking success (v4 main
+        # Curriculum (devlog section 27). mode "success": VelocityCurriculum on the training tracking success (v4 main
         # run). mode "schedule": the upper limit L_max rises on a schedule with a lost-rate brake (ScheduledCurriculum).
         # mixLevels: each block draws its own level in [0, L_max]; its shape (speeds, abrupt ramps, bends) and its
         # tracking tolerances follow that level. A fixed level (evaluation) turns both off.

@@ -1,7 +1,7 @@
 """SimToolReal with smooth trajectory goals (pose + head velocity per waypoint), for fine-tuning.
 
 Builds on SimToolRealVelocity (head kinematics, velocity observations, arm-speed multiplier, curriculum class, the
-two observation hooks) and replaces its goal logic. Design and rationale: finetune_velocity/README section 14.
+two observation hooks) and replaces its goal logic. Design and rationale: finetune_velocity/docs/devlog.md section 14.
 
 Goal sequence of an episode: the official first goal (pick-up), then blocks:
   static block (prob 1 - motionBlockProb): one official delta goal.
@@ -14,7 +14,7 @@ reachGoalBonus / (number of moving waypoints of the block). If the head strays m
 waypoint, the rest of the block is abandoned and the goal jumps to its end stop. Only hold goals count as successes
 (the official "at most maxConsecutiveSuccesses goals per episode" keeps its meaning).
 
-v3.1 (README section 20): the head velocity used for reward, success and observation is the average over the last
+v3.1 (devlog section 20): the head velocity used for reward, success and observation is the average over the last
 velWindow control steps (v3's one-step difference was dominated by millimetre jitter); every moving step pays
 -denseVelPenalty * min(|v_head - v_g| / max(|v_g|, vFloor), denseVelCap) (a penalty, so neither rushing nor dawdling
 pays); and goal_preview shows the waypoints previewOffsets ahead in addition to goal_lookahead.
@@ -105,13 +105,13 @@ class SimToolRealTrajectory(SimToolRealVelocity):
             "sigma_v": tcfg.get("sigmaV", [1.0, 0.15]),
             "eps_v": tcfg.get("epsV", [0.6, 0.15]),
             "arm_speed_mult": tcfg.get("armSpeedMult", [1.5, 6.0]),
-            # speed-profile abruptness (README section 24): acceleration limit along the path, and the shortest
+            # speed-profile abruptness (devlog section 24): acceleration limit along the path, and the shortest
             # speed-up / slow-down ramps as fractions of the block's path (short ramps = abrupt starts and stops)
             "a_max": self._as_range(tcfg.get("aMax", 3.0)),
             "ramp_up_min": self._as_range(tcfg.get("rampUpMin", 0.15)),
             "ramp_down_min": self._as_range(tcfg.get("rampDownMin", 0.15)),
             "abrupt_frac": self._as_range(tcfg.get("abruptFrac", 0.0)),
-            # speed changes inside the motion (v4.2, README section 31; trajectory_goals.speed_change_profile): share
+            # speed changes inside the motion (v4.2, devlog section 31; trajectory_goals.speed_change_profile): share
             # of blocks with events, events per block at most (rounded), share of events that are near-stop dips.
             # Off by default (v4.1 and earlier)
             "change_prob": self._as_range(tcfg.get("speedChangeProb", 0.0)),

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Force-task evaluation, step 2 (README section 29): strike geometry with the real hammers, no robot (a few minutes).
+# Force-task evaluation, step 2 (devlog section 29): strike geometry with the real hammers, no robot (a few minutes).
 #   sbatch finetune_velocity/slurm/10_strike_replay_mig.sbatch
 #SBATCH --job-name=strike_replay
 #SBATCH --account=cmsc848x-class

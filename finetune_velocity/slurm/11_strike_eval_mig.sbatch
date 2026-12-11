@@ -1,5 +1,5 @@
 #!/bin/bash
-# Force-task evaluation (README section 29.3): one policy, every strike run, on a MIG slice (~45-60 min).
+# Force-task evaluation (devlog section 29.3): one policy, every strike run, on a MIG slice (~45-60 min).
 #   mallet hammer on the force gauge and on the nail (hold 20 N), claw hammer on the gauge, at v* 0.2 / 0.3 / 0.4 m/s,
 #   32 envs each; BEYOND=0.02 adds the pose-goal variant with the last goal 2 cm past the surface (released model);
 #   CHECK=1 first runs DexToolBench's own evaluation and this runner on DexToolBench's mallet swing_down goals (same

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Force-task evaluation, step 1 (README section 29): what Isaac Gym's contact-force readings mean. No robot, a few
+# Force-task evaluation, step 1 (devlog section 29): what Isaac Gym's contact-force readings mean. No robot, a few
 # minutes on a MIG slice; runs the check at 2 substeps (as SimToolReal) and at 4.
 #   sbatch finetune_velocity/slurm/9_force_validate_mig.sbatch
 #SBATCH --job-name=force_val

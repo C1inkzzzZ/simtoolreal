@@ -1,5 +1,5 @@
 #!/bin/bash
-# Strike recordings for a video (README section 34), MIG, ~25 min: the mallet hammer on the force gauge, 8 envs each,
+# Strike recordings for a video (devlog section 34), MIG, ~25 min: the mallet hammer on the force gauge, 8 envs each,
 # every rigid body's pose at every control step (run_strike_eval.py --record):
 #   released model, pose goals with the last goal 2 cm past the surface, v* 0.4 m/s
 #   the final model (RUN / EPOCH / LABEL, default v4.3 = 66_v43_a100 epoch 2250; v4.1: RUN=52_v41_a100,LABEL=v41),

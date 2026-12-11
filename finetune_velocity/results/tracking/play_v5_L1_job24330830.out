@@ -1,0 +1,952 @@
+Mon Nov 30 11:21:47 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.71.05              Driver Version: 595.71.05      CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA A100-SXM4-40GB          On  |   00000000:C1:00.0 Off |                   On |
+| N/A   27C    P0             92W /  400W |     249MiB /  40960MiB |     N/A      Default |
+|                                         |                        |              Enabled |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| MIG devices:                                                                            |
++------------------+----------------------------------+-----------+-----------------------+
+| GPU  GI  CI  MIG |              Shared Memory-Usage |        Vol|        Shared         |
+|      ID  ID  Dev |                Shared BAR1-Usage | SM     Unc| CE ENC  DEC  OFA  JPG |
+|                  |                                  |        ECC|                       |
+|==================+==================================+===========+=======================|
+|  0    7   0   0  |              36MiB /  4864MiB    | 14      0 |  1   0    0    0    0 |
+|                  |               0MiB /  3052MiB    |           |                       |
++------------------+----------------------------------+-----------+-----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+play overrides: --no-step-randomization 
+Importing module 'gym_38' (~/isaacgym/python/isaacgym/_bindings/linux-x86_64/gym_38.so)
+Setting GYM_USD_PLUG_INFO_PATH to ~/isaacgym/python/isaacgym/_bindings/linux-x86_64/usd/plugInfo.json
+PyTorch version 2.4.1+cu121
+Device count 1
+~/isaacgym/python/isaacgym/_bindings/src/gymtorch
+Using ~/.cache/torch_extensions/py38_cu121 as PyTorch extensions root...
+Emitting ninja build file ~/.cache/torch_extensions/py38_cu121/gymtorch/build.ninja...
+Building extension module gymtorch...
+Allowing ninja to set a default number of workers... (overridable by setting the environment variable MAX_JOBS=N)
+ninja: no work to do.
+Loading extension module gymtorch...
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+--------------------------------------------------------------------------------
+CONFIGURATION
+{'task': {'name': 'SimToolReal', 'physics_engine': '${..physics_engine}', 'env': {'subtask': 'reorientation', 'numEnvs': 24576, 'envSpacing': 1.2, 'episodeLength': 600, 'enableCameraSensors': True, 'enableDebugVis': False, 'evalStats': False, 'clampAbsObservations': 10.0, 'stiffnessScale': 1.0, 'forceLimitScale': 1.0, 'useRelativeControl': False, 'dofSpeedScale': 1.5, 'handMovingAverage': 0.1, 'armMovingAverage': 0.1, 'dofSpeedScaleFinal': '${eval:"None"}', 'armMovingAverageFinal': '${eval:"None"}', 'handMovingAverageFinal': '${eval:"None"}', 'controlFrequencyInv': 1, 'resetPositionNoiseX': 0.1, 'resetPositionNoiseY': 0.1, 'resetPositionNoiseZ': 0.02, 'randomizeObjectRotation': True, 'resetDofPosRandomIntervalFingers': 0.1, 'resetDofPosRandomIntervalArm': 0.1, 'resetDofVelRandomInterval': 0.5, 'tableResetZ': 0.38, 'tableResetZRange': 0.01, 'tableObjectZOffset': 0.25, 'forceScale': 2, 'forceProbRange': [0.001, 0.1], 'forceDecay': 0.99, 'forceDecayInterval': 0.08, 'forceOnlyWhenLifted': True, 'liftingRewScale': 20.0, 'liftingBonus': 300.0, 'liftingBonusThreshold': 0.15, 'keypointRewScale': 200.0, 'distanceDeltaRewScale': 50.0, 'reachGoalBonus': 1000.0, 'kukaActionsPenaltyScale': 0.03, 'allegroActionsPenaltyScale': 0.003, 'fallDistance': 0.24, 'fallPenalty': 0.0, 'privilegedActions': False, 'privilegedActionsTorque': 0.02, 'dofFriction': -1.0, 'allegroStiffness': 5.0, 'kukaStiffness': 300.0, 'allegroEffort': 0.35, 'kukaEffort': [300, 300, 300, 300, 300, 300, 300], 'allegroDamping': 0.25, 'kukaDamping': 20.0, 'allegroArmature': 0, 'kukaArmature': 0, 'keypointScale': 1.5, 'objectBaseSize': 0.04, 'randomizeObjectDimensions': True, 'withSmallCuboids': True, 'withBigCuboids': True, 'withSticks': True, 'objectType': 'block', 'observationType': 'full_state', 'successTolerance': 0.075, 'targetSuccessTolerance': 0.01, 'evalSuccessTolerance': None, 'toleranceCurriculumIncrement': 0.9, 'toleranceCurriculumInterval': 3000, 'maxConsecutiveSuccesses': 50, 'successSteps': 10, 'saveStates': False, 'saveStatesFile': 'rootTensorsDofStates.bin', 'loadInitialStates': False, 'loadStatesFile': 'rootTensorsDofStates.bin', 'goodResetBoundary': 0, 'object_type': 'tyler_handle_head', 'use_fixed_set_of_goal_states': False, 'use_fixed_init_object_pose': False, 'fixedGoalStates': None, 'use_hack_object_pos_offset': False, 'hack_object_pos_offset': 0.05, 'record_data': False, 'record_data_num_steps': 1000, 'capture_video': True, 'capture_video_freq': 6000, 'capture_video_len': 600, 'turn_off_extra_obs': False, 'turn_off_extra_obs_slowly': False, 'turn_off_palm_vel_obs': False, 'turn_off_palm_vel_obs_slowly': False, 'turn_off_object_vel_obs': False, 'turn_off_object_vel_obs_slowly': False, 'use_obs_dropout': False, 'init_tyler_curriculum_scale': 0.0, 'VISUALIZE_PD_TARGET_AS_BLUE_ROBOT': False, 'withTableForceSensor': False, 'curriculumSuccessRatio': 0.6, 'resetWhenDropped': True, 'timeToUpdateTylerCurriculum': 5, 'updateStepSizeTylerCurriculum': 0.01, 'stateList': ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'palm_vel', 'object_rot', 'object_vel', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales', 'closest_keypoint_max_dist', 'closest_fingertip_dist', 'lifted_object', 'progress', 'successes', 'reward'], 'obsList': ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'object_rot', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales'], 'fixedSizeKeypointReward': True, 'fixedSize': [0.141, 0.03025, 0.0271], 'startArmHigher': False, 'use_green_robot': True, 'sanity_check_controls': False, 'add_prev_targets_to_obs': False, 'jointVelocityPenaltyScale': 0.0, 'jointAccelerationPenaltyScale': 0.0, 'goalSamplingType': 'delta', 'targetVolumeRegionScale': 1.0, 'deltaGoalDistance': 0.1, 'deltaRotationDegrees': 90.0, 'targetVolumeMins': [-0.35, -0.1, 0.68], 'targetVolumeMaxs': [0.35, 0.2, 1.05], 'useObsDelay': True, 'obsDelayMax': 3, 'useActionDelay': True, 'actionDelayMax': 3, 'useObjectStateDelayNoise': True, 'objectStateDelayMax': 10, 'objectStateXyzNoiseStd': 0.01, 'objectStateRotationNoiseDegrees': 5.0, 'jointVelocityObsNoiseStd': 0.01, 'forceNoReset': False, 'objectStartPose': '${eval:"None"}', 'goalObjectPose': '${eval:"None"}', 'handleHeadTypes': ['hammer', 'screwdriver', 'marker', 'spatula', 'eraser', 'brush'], 'modifyAssetFrictions': True, 'robotFriction': 0.5, 'fingerTipFriction': 1.5, 'objectFriction': 0.5, 'tableFriction': 0.5, 'asset': {'kukaAllegro': 'urdf/kuka_allegro_description/iiwa14_left_sharpa_adjusted_restricted.urdf', 'table': 'urdf/table_narrow.urdf', 'assetFileNameBlock': 'urdf/objects/cube_multicolor.urdf'}, 'useSparseReward': False}, 'task': {'randomize': False, 'randomization_params': {'frequency': 720, 'observations': {'range': [0, 0.01], 'range_correlated': [0, 0.01], 'operation': 'additive', 'distribution': 'gaussian', 'schedule': 'constant', 'schedule_steps': 5000}, 'actions': {'range': [0.0, 0.01], 'range_correlated': [0.0, 0.01], 'operation': 'additive', 'distribution': 'gaussian', 'schedule': 'linear', 'schedule_steps': 5000}, 'sim_params': {'gravity': {'range': [0, 0.3], 'operation': 'additive', 'distribution': 'gaussian'}}, 'actor_params': {'allegro': {'color': True, 'dof_properties': {'damping': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'loguniform'}, 'stiffness': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'loguniform'}, 'effort': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'friction': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'armature': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}}, 'rigid_body_properties': {'mass': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform', 'setup_only': True}}, 'rigid_shape_properties': {'friction': {'num_buckets': 100, 'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'restitution': {'num_buckets': 100, 'range': [0.0, 0.3], 'operation': 'additive', 'distribution': 'uniform'}}}, 'object': {'rigid_body_properties': {'mass': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform', 'setup_only': True}}, 'rigid_shape_properties': {'friction': {'num_buckets': 100, 'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'restitution': {'num_buckets': 100, 'range': [0.0, 0.3], 'operation': 'additive', 'distribution': 'uniform'}}}}}}, 'sim': {'substeps': 2, 'dt': '${eval:"1/60"}', 'up_axis': 'z', 'use_gpu_pipeline': '${eq:${...pipeline},"gpu"}', 'num_client_threads': 8, 'gravity': [0.0, 0.0, -9.81], 'physx': {'num_threads': 6, 'solver_type': 1, 'num_position_iterations': 8, 'num_velocity_iterations': 0, 'max_gpu_contact_pairs': '${eval:"8*1024*1024"}', 'num_subscenes': '${....num_subscenes}', 'contact_offset': 0.002, 'rest_offset': 0.0, 'bounce_threshold_velocity': 0.2, 'max_depenetration_velocity': 1000.0, 'default_buffer_size_multiplier': 25.0, 'contact_collection': 0}}}, 'train': {'params': {'seed': '${...seed}', 'algo': {'name': 'a2c_continuous'}, 'model': {'name': 'continuous_a2c_logstd'}, 'network': {'name': 'actor_critic', 'separate': False, 'space': {'continuous': {'mu_activation': 'None', 'sigma_activation': 'None', 'mu_init': {'name': 'default'}, 'sigma_init': {'name': 'const_initializer', 'val': 0}, 'fixed_sigma': 'coef_cond'}}, 'mlp': {'units': [1024, 1024, 512, 512], 'activation': 'elu', 'd2rl': False, 'initializer': {'name': 'default'}, 'regularizer': {'name': 'None'}}, 'rnn': {'name': 'lstm', 'units': 1024, 'layers': 1, 'before_mlp': True, 'layer_norm': True}}, 'load_checkpoint': '${if:${...checkpoint},True,False}', 'load_path': '${...checkpoint}', 'config': {'name': '${resolve_default:SimToolRealLSTMAsymmetricPPO,${....experiment}}', 'device_name': 'cuda:0', 'env_name': 'rlgpu', 'multi_gpu': '${....multi_gpu}', 'ppo': True, 'mixed_precision': True, 'normalize_input': True, 'normalize_value': True, 'normalize_advantage': True, 'reward_shaper': {'scale_value': 0.01}, 'num_actors': '${....task.env.numEnvs}', 'gamma': 0.99, 'tau': 0.95, 'learning_rate': 0.0001, 'lr_schedule': 'adaptive', 'schedule_type': 'standard', 'kl_threshold': 0.016, 'score_to_win': 1000000, 'max_epochs': 1000000, 'max_frames': 100000000000000, 'save_best_after': 100, 'save_frequency': 3000, 'print_stats': True, 'grad_norm': 1.0, 'entropy_coef': 0.0, 'truncate_grads': True, 'e_clip': 0.1, 'minibatch_size': 98304, 'mini_epochs': 2, 'critic_coef': 4.0, 'clip_value': True, 'horizon_length': 16, 'seq_length': 16, 'bounds_loss_coef': 0.0001, 'defer_summaries_sec': '${if:${....pbt},240,5}', 'summaries_interval_sec_min': '${if:${....pbt},60,5}', 'summaries_interval_sec_max': 300, 'good_reset_boundary': 0, 'use_others_experience': 'lf', 'off_policy_ratio': 1.0, 'expl_type': 'mixed_expl_learn_param', 'expl_reward_coef_embd_size': 32, 'expl_reward_coef_scale': 0.005, 'expl_reward_type': 'entropy', 'expl_coef_block_size': 4096, 'player': {'deterministic': False, 'games_num': 100000, 'print_stats': False}, 'central_value_config': {'minibatch_size': 98304, 'mini_epochs': 2, 'learning_rate': 0.0001, 'kl_threshold': 0.016, 'clip_value': True, 'normalize_input': True, 'truncate_grads': True, 'network': {'name': 'actor_critic', 'central_value': True, 'mlp': {'units': [1024, 1024, 512, 512], 'activation': 'elu', 'd2rl': False, 'initializer': {'name': 'default'}, 'regularizer': {'name': 'None'}}}}, 'expl_reward_coef': 0.0, 'device': 'cuda:0'}}}, 'pbt': {'enabled': False}, 'task_name': '${task.name}', 'experiment': '00_NEW_FT_FixedSize_True_Force_True_Scale_2_2026-01-14_23-35-22', 'num_envs': '', 'seed': 0, 'torch_deterministic': False, 'max_iterations': '', 'physics_engine': 'physx', 'pipeline': 'gpu', 'sim_device': 'cuda:0', 'rl_device': 'cuda:0', 'graphics_device_id': 0, 'num_threads': 4, 'solver_type': 1, 'num_subscenes': 4, 'test': False, 'checkpoint': '/share/portal/kk837/sapg/train_dir/customPretraining/FINETUNE_5x/FINETUNE_5x_SLOW_SPEED_ADD_ACTION_DELAY_2026-01-05_02-10-22/runs/00_FINETUNE_5x_SLOW_SPEED_ADD_ACTION_DELAY_2026-01-05_02-10-22/last/model.pth', 'checkpoint_yaml': '', 'sigma': '', 'multi_gpu': False, 'wandb_activate': True, 'wandb_group': 'FINETUNING_1x', 'wandb_name': '${train.params.config.name}', 'wandb_entity': 'kk837', 'wandb_project': 'LATEST', 'wandb_tags': [], 'wandb_logcode_dir': '', 'capture_video': False, 'capture_video_freq': 1464, 'capture_video_len': 100, 'force_render': True, 'headless': True, 'wandb_notes': ''}
+--------------------------------------------------------------------------------
+
+Merging with default config
+deployment/isaac/isaac_env.py:50: Hydra14MigrationWarning: 
+version_base="1.1" selects Hydra 1.1 compatibility behavior.
+Hydra 1.4 will remove this compatibility behavior.
+Before upgrading to Hydra 1.4, set version_base="1.3" and test your application.
+See https://hydra.cc/docs/upgrades/1.3_to_1.4/prepare_for_1_4/ for preparation instructions.
+  with initialize(version_base="1.1", config_path="../../isaacgymenvs/cfg"):
+Changes:
+--------------------------------------------------------------------------------
+task.task.randomization_params.actor_params.robot: None -> {'color': True, 'dof_properties': {'damping': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'loguniform'}, 'stiffness': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'loguniform'}, 'effort': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'friction': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'armature': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}}, 'rigid_body_properties': {'mass': {'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform', 'setup_only': True}}, 'rigid_shape_properties': {'friction': {'num_buckets': 100, 'range': [0.7, 1.3], 'operation': 'scaling', 'distribution': 'uniform'}, 'restitution': {'num_buckets': 100, 'range': [0.0, 0.3], 'operation': 'additive', 'distribution': 'uniform'}}}
+task.env.torqueScale: None -> 2.0
+task.env.angVelImpulseProbRange: None -> [0.001, 0.1]
+task.env.objectLinVelPenaltyScale: None -> 0.0
+task.env.capture_viewer_freq: None -> 6000
+task.env.fixedGoalStatesJsonPath: None -> None
+task.env.linVelImpulseScale: None -> 0.0
+task.env.torqueDecay: None -> 0.0
+task.env.forceConsecutiveNearGoalSteps: None -> False
+task.env.capture_viewer_len: None -> 600
+task.env.numAssetsPerType: None -> 100
+task.env.torqueProbRange: None -> [0.001, 0.1]
+task.env.objectName: None -> handle_head_primitives
+task.env.linVelImpulseProbRange: None -> [0.001, 0.1]
+task.env.angVelImpulseOnlyWhenLifted: None -> True
+task.env.capture_viewer_env_id: None -> 0
+task.env.useFixedGoalStates: None -> False
+task.env.torqueOnlyWhenLifted: None -> True
+task.env.capture_viewer: None -> False
+task.env.torqueDecayInterval: None -> 0.08
+task.env.objectAngVelPenaltyScale: None -> 0.0
+task.env.randomizeAssetOrder: None -> True
+task.env.useFixedInitObjectPose: None -> False
+task.env.objectScaleNoiseMultiplierRange: None -> [1.0, 1.0]
+task.env.angVelImpulseScale: None -> 0.0
+task.env.capture_viewer_once: None -> False
+task.env.linVelImpulseOnlyWhenLifted: None -> True
+task.env.handActionsPenaltyScale: None -> 0.003
+task.env.asset.robot: None -> urdf/kuka_sharpa_description/iiwa14_left_sharpa_adjusted_restricted.urdf
+[launch] runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth: inputs 194/219 already match
+per-step randomization off (forces, torques, delays, object-pose noise, joint-velocity noise)
+override task.env.velocity.printEvery = 400
+override task.env.trajectory.curriculum.fixedLevel = 1.0
+task SimToolRealTrajectoryTimed, num_envs 384, SAPG 6 blocks x 64, batch 6144, minibatch 6144, lr 5e-05, critic warmup 20, load mode weights, successTolerance 0.01, ckpt runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+obsList ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'object_rot', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales', 'goal_velocity', 'goal_lookahead', 'goal_preview']
+stateList ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'palm_vel', 'object_rot', 'object_vel', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales', 'closest_keypoint_max_dist', 'closest_fingertip_dist', 'lifted_object', 'progress', 'successes', 'reward', 'goal_velocity', 'velocity_phase', 'goal_lookahead', 'traj_progress', 'goal_preview']
+velocity cfg:
+velocityGoalProb: 0.5
+velocityOnFirstGoal: false
+useLeadIn: true
+denseVelWeight: 3.0
+denseVelBudgetFrac: 0.1
+obsVelScale: 0.5
+leadIn: 0.12
+followThrough: 0.08
+leadInTolerance: 0.03
+minHeadZ: 0.58
+downFrac: 0.25
+downMaxZ: -0.85
+tries: 8
+volumeMargin: 0.1
+sigmaFrac:
+- 1.0
+- 0.15
+epsVFrac:
+- 0.6
+- 0.15
+epsKp:
+- 0.06
+- 0.01
+coneDeg:
+- 30.0
+- 180.0
+speedLo:
+- 0.15
+- 0.3
+speedHi:
+- 0.35
+- 0.6
+armSpeedMult:
+- 1.5
+- 6.0
+curriculum:
+  initLevel: 0.0
+  fixedLevel: null
+  step: 0.05
+  upThreshold: 0.5
+  downThreshold: 0.2
+  minSamples: 2048
+  staticGuard: 0.5
+  minStepsBetween: 160
+headAxis: {}
+symmetricHeadTypes:
+- hammer
+- eraser
+- brush
+statsEvery: 16
+printEvery: 400
+
+trajectory cfg:
+motionBlockProb: 0.6
+passBudget: 1.0
+vFloor: 0.1
+abandonDist: 0.15
+reachDist: 0.015
+chainProb: 0.75
+velWindow: 3
+denseVelPenalty: 6.0
+denseVelCap: 1.5
+denseOmegaPenalty: 3.0
+omegaLever: 0.1
+previewOffsets:
+- 3
+- 7
+goalLeadWaypoints: 0
+goalSlide: false
+timed:
+  previewSteps:
+  - 6
+  - 15
+  - 30
+  wPos: 5.0
+  wVel: 5.0
+  omegaPenalty: 0.0
+  minSamples: 100000
+  sigmaPos:
+  - 0.05
+  - 0.01
+  sigmaV:
+  - 0.5
+  - 0.15
+  epsKp:
+  - 0.06
+  - 0.01
+  epsV:
+  - 0.4
+  - 0.15
+spacing: 0.0075
+kMax: 192
+downFrac: 0.5
+volumeMargin: 0.1
+minHeadZ: 0.58
+tries: 16
+vMax:
+- 0.3
+- 0.4
+aMax:
+- 3.0
+- 6.0
+abruptFrac:
+- 0.0
+- 0.5
+rampUpMin:
+- 0.15
+- 0.05
+rampDownMin:
+- 0.15
+- 0.05
+bendDeg:
+- 0.0
+- 90.0
+rotMaxDeg:
+- 0.0
+- 150.0
+nSegMax:
+- 1
+- 6
+coneDeg:
+- 30.0
+- 180.0
+pArc:
+- 0.0
+- 0.4
+arcMaxDeg:
+- 0.0
+- 180.0
+epsKp:
+- 0.06
+- 0.01
+sigmaPos:
+- 0.05
+- 0.01
+sigmaV:
+- 1.0
+- 0.15
+epsV:
+- 0.35
+- 0.15
+armSpeedMult:
+- 3.45
+- 3.45
+curriculum:
+  initLevel: 0.0
+  fixedLevel: 1.0
+  mode: schedule
+  rampSteps: 22400
+  lostBrake: 0.25
+  checkEvery: 160
+  mixLevels: true
+  levelGrid: 0.1
+  hardLevel: 0.6
+  step: 0.05
+  upThreshold: 0.5
+  downThreshold: 0.2
+  minSamples: 4096
+  staticGuard: 0.5
+  minStepsBetween: 160
+
+task: 
+    name: SimToolRealTrajectoryTimed
+    physics_engine: physx
+    env: 
+        numEnvs: 384
+        envSpacing: 1.2
+        episodeLength: 600
+        enableCameraSensors: False
+        enableDebugVis: False
+        evalStats: False
+        clampAbsObservations: 10.0
+        stiffnessScale: 1.0
+        forceLimitScale: 1.0
+        useRelativeControl: False
+        dofSpeedScale: 1.5
+        handMovingAverage: 0.1
+        armMovingAverage: 0.1
+        dofSpeedScaleFinal: None
+        armMovingAverageFinal: None
+        handMovingAverageFinal: None
+        controlFrequencyInv: 1
+        resetPositionNoiseX: 0.1
+        resetPositionNoiseY: 0.1
+        resetPositionNoiseZ: 0.02
+        randomizeObjectRotation: True
+        resetDofPosRandomIntervalFingers: 0.1
+        resetDofPosRandomIntervalArm: 0.1
+        resetDofVelRandomInterval: 0.5
+        tableResetZ: 0.38
+        tableResetZRange: 0.01
+        tableObjectZOffset: 0.25
+        forceScale: 0.0
+        forceProbRange: [0.001, 0.1]
+        forceDecay: 0.99
+        forceDecayInterval: 0.08
+        forceOnlyWhenLifted: True
+        torqueScale: 0.0
+        torqueProbRange: [0.001, 0.1]
+        torqueDecay: 0.0
+        torqueDecayInterval: 0.08
+        torqueOnlyWhenLifted: True
+        linVelImpulseProbRange: [0.001, 0.1]
+        linVelImpulseScale: 0.0
+        linVelImpulseOnlyWhenLifted: True
+        angVelImpulseProbRange: [0.001, 0.1]
+        angVelImpulseScale: 0.0
+        angVelImpulseOnlyWhenLifted: True
+        liftingRewScale: 20.0
+        liftingBonus: 300.0
+        liftingBonusThreshold: 0.15
+        keypointRewScale: 200.0
+        distanceDeltaRewScale: 50.0
+        reachGoalBonus: 1000.0
+        kukaActionsPenaltyScale: 0.03
+        handActionsPenaltyScale: 0.003
+        fallDistance: 0.24
+        fallPenalty: 0.0
+        objectLinVelPenaltyScale: 0.0
+        objectAngVelPenaltyScale: 0.0
+        privilegedActions: False
+        privilegedActionsTorque: 0.02
+        keypointScale: 1.5
+        objectBaseSize: 0.04
+        observationType: full_state
+        successTolerance: 0.01
+        targetSuccessTolerance: 0.01
+        evalSuccessTolerance: None
+        toleranceCurriculumIncrement: 0.9
+        toleranceCurriculumInterval: 3000
+        maxConsecutiveSuccesses: 50
+        successSteps: 10
+        forceConsecutiveNearGoalSteps: False
+        saveStates: False
+        saveStatesFile: rootTensorsDofStates.bin
+        loadInitialStates: False
+        loadStatesFile: rootTensorsDofStates.bin
+        goodResetBoundary: 0
+        objectName: handle_head_primitives
+        useFixedGoalStates: False
+        useFixedInitObjectPose: False
+        fixedGoalStates: None
+        fixedGoalStatesJsonPath: None
+        use_hack_object_pos_offset: False
+        hack_object_pos_offset: 0.05
+        record_data: False
+        record_data_num_steps: 1000
+        capture_video: False
+        capture_video_freq: 6000
+        capture_video_len: 600
+        capture_viewer: False
+        capture_viewer_freq: 6000
+        capture_viewer_len: 600
+        capture_viewer_env_id: 0
+        capture_viewer_once: False
+        turn_off_extra_obs: False
+        turn_off_extra_obs_slowly: False
+        turn_off_palm_vel_obs: False
+        turn_off_palm_vel_obs_slowly: False
+        turn_off_object_vel_obs: False
+        turn_off_object_vel_obs_slowly: False
+        use_obs_dropout: False
+        init_tyler_curriculum_scale: 0.0
+        VISUALIZE_PD_TARGET_AS_BLUE_ROBOT: False
+        withTableForceSensor: False
+        curriculumSuccessRatio: 0.6
+        resetWhenDropped: True
+        timeToUpdateTylerCurriculum: 5
+        updateStepSizeTylerCurriculum: 0.01
+        stateList: ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'palm_vel', 'object_rot', 'object_vel', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales', 'closest_keypoint_max_dist', 'closest_fingertip_dist', 'lifted_object', 'progress', 'successes', 'reward', 'goal_velocity', 'velocity_phase', 'goal_lookahead', 'traj_progress', 'goal_preview']
+        obsList: ['joint_pos', 'joint_vel', 'prev_action_targets', 'palm_pos', 'palm_rot', 'object_rot', 'fingertip_pos_rel_palm', 'keypoints_rel_palm', 'keypoints_rel_goal', 'object_scales', 'goal_velocity', 'goal_lookahead', 'goal_preview']
+        fixedSizeKeypointReward: True
+        fixedSize: [0.141, 0.03025, 0.0271]
+        startArmHigher: False
+        use_green_robot: True
+        sanity_check_controls: False
+        add_prev_targets_to_obs: False
+        jointVelocityPenaltyScale: 0.0
+        jointAccelerationPenaltyScale: 0.0
+        goalSamplingType: delta
+        targetVolumeRegionScale: 1.0
+        deltaGoalDistance: 0.1
+        deltaRotationDegrees: 90.0
+        targetVolumeMins: [-0.35, -0.1, 0.68]
+        targetVolumeMaxs: [0.35, 0.2, 1.05]
+        useObsDelay: False
+        obsDelayMax: 3
+        useActionDelay: False
+        actionDelayMax: 3
+        useObjectStateDelayNoise: False
+        objectStateDelayMax: 10
+        objectStateXyzNoiseStd: 0.01
+        objectStateRotationNoiseDegrees: 5.0
+        objectScaleNoiseMultiplierRange: [1.0, 1.0]
+        jointVelocityObsNoiseStd: 0.0
+        forceNoReset: False
+        objectStartPose: None
+        goalObjectPose: None
+        handleHeadTypes: ['hammer', 'screwdriver', 'marker', 'spatula', 'eraser', 'brush']
+        numAssetsPerType: 100
+        randomizeAssetOrder: True
+        modifyAssetFrictions: True
+        robotFriction: 0.5
+        fingerTipFriction: 1.5
+        objectFriction: 0.5
+        tableFriction: 0.5
+        asset: 
+            robot: urdf/kuka_sharpa_description/iiwa14_left_sharpa_adjusted_restricted.urdf
+            table: urdf/table_narrow.urdf
+            kukaAllegro: urdf/kuka_allegro_description/iiwa14_left_sharpa_adjusted_restricted.urdf
+            assetFileNameBlock: urdf/objects/cube_multicolor.urdf
+        subtask: reorientation
+        allegroActionsPenaltyScale: 0.003
+        dofFriction: -1.0
+        allegroStiffness: 5.0
+        kukaStiffness: 300.0
+        allegroEffort: 0.35
+        kukaEffort: [300, 300, 300, 300, 300, 300, 300]
+        allegroDamping: 0.25
+        kukaDamping: 20.0
+        allegroArmature: 0
+        kukaArmature: 0
+        randomizeObjectDimensions: True
+        withSmallCuboids: True
+        withBigCuboids: True
+        withSticks: True
+        objectType: block
+        object_type: tyler_handle_head
+        use_fixed_set_of_goal_states: False
+        use_fixed_init_object_pose: False
+        useSparseReward: False
+        velocity: 
+            velocityGoalProb: 0.5
+            velocityOnFirstGoal: False
+            useLeadIn: True
+            denseVelWeight: 3.0
+            denseVelBudgetFrac: 0.1
+            obsVelScale: 0.5
+            leadIn: 0.12
+            followThrough: 0.08
+            leadInTolerance: 0.03
+            minHeadZ: 0.58
+            downFrac: 0.25
+            downMaxZ: -0.85
+            tries: 8
+            volumeMargin: 0.1
+            sigmaFrac: [1.0, 0.15]
+            epsVFrac: [0.6, 0.15]
+            epsKp: [0.06, 0.01]
+            coneDeg: [30.0, 180.0]
+            speedLo: [0.15, 0.3]
+            speedHi: [0.35, 0.6]
+            armSpeedMult: [1.5, 6.0]
+            curriculum: 
+                initLevel: 0.0
+                fixedLevel: None
+                step: 0.05
+                upThreshold: 0.5
+                downThreshold: 0.2
+                minSamples: 2048
+                staticGuard: 0.5
+                minStepsBetween: 160
+            headAxis: 
+            symmetricHeadTypes: ['hammer', 'eraser', 'brush']
+            statsEvery: 16
+            printEvery: 400
+        trajectory: 
+            motionBlockProb: 0.6
+            passBudget: 1.0
+            vFloor: 0.1
+            abandonDist: 0.15
+            reachDist: 0.015
+            chainProb: 0.75
+            velWindow: 3
+            denseVelPenalty: 6.0
+            denseVelCap: 1.5
+            denseOmegaPenalty: 3.0
+            omegaLever: 0.1
+            previewOffsets: [3, 7]
+            goalLeadWaypoints: 0
+            goalSlide: False
+            timed: 
+                previewSteps: [6, 15, 30]
+                wPos: 5.0
+                wVel: 5.0
+                omegaPenalty: 0.0
+                minSamples: 100000
+                sigmaPos: [0.05, 0.01]
+                sigmaV: [0.5, 0.15]
+                epsKp: [0.06, 0.01]
+                epsV: [0.4, 0.15]
+            spacing: 0.0075
+            kMax: 192
+            downFrac: 0.5
+            volumeMargin: 0.1
+            minHeadZ: 0.58
+            tries: 16
+            vMax: [0.3, 0.4]
+            aMax: [3.0, 6.0]
+            abruptFrac: [0.0, 0.5]
+            rampUpMin: [0.15, 0.05]
+            rampDownMin: [0.15, 0.05]
+            bendDeg: [0.0, 90.0]
+            rotMaxDeg: [0.0, 150.0]
+            nSegMax: [1, 6]
+            coneDeg: [30.0, 180.0]
+            pArc: [0.0, 0.4]
+            arcMaxDeg: [0.0, 180.0]
+            epsKp: [0.06, 0.01]
+            sigmaPos: [0.05, 0.01]
+            sigmaV: [1.0, 0.15]
+            epsV: [0.35, 0.15]
+            armSpeedMult: [3.45, 3.45]
+            curriculum: 
+                initLevel: 0.0
+                fixedLevel: 1.0
+                mode: schedule
+                rampSteps: 22400
+                lostBrake: 0.25
+                checkEvery: 160
+                mixLevels: True
+                levelGrid: 0.1
+                hardLevel: 0.6
+                step: 0.05
+                upThreshold: 0.5
+                downThreshold: 0.2
+                minSamples: 4096
+                staticGuard: 0.5
+                minStepsBetween: 160
+    task: 
+        randomize: False
+        randomization_params: 
+            frequency: 720
+            observations: 
+                range: [0, 0.01]
+                range_correlated: [0, 0.01]
+                operation: additive
+                distribution: gaussian
+                schedule: constant
+                schedule_steps: 5000
+            actions: 
+                range: [0.0, 0.01]
+                range_correlated: [0.0, 0.01]
+                operation: additive
+                distribution: gaussian
+                schedule: linear
+                schedule_steps: 5000
+            sim_params: 
+                gravity: 
+                    range: [0, 0.3]
+                    operation: additive
+                    distribution: gaussian
+            actor_params: 
+                robot: 
+                    color: True
+                    dof_properties: 
+                        damping: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: loguniform
+                        stiffness: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: loguniform
+                        effort: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        friction: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        armature: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                    rigid_body_properties: 
+                        mass: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                            setup_only: True
+                    rigid_shape_properties: 
+                        friction: 
+                            num_buckets: 100
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        restitution: 
+                            num_buckets: 100
+                            range: [0.0, 0.3]
+                            operation: additive
+                            distribution: uniform
+                object: 
+                    rigid_body_properties: 
+                        mass: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                            setup_only: True
+                    rigid_shape_properties: 
+                        friction: 
+                            num_buckets: 100
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        restitution: 
+                            num_buckets: 100
+                            range: [0.0, 0.3]
+                            operation: additive
+                            distribution: uniform
+                allegro: 
+                    color: True
+                    dof_properties: 
+                        damping: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: loguniform
+                        stiffness: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: loguniform
+                        effort: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        friction: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        armature: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                    rigid_body_properties: 
+                        mass: 
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                            setup_only: True
+                    rigid_shape_properties: 
+                        friction: 
+                            num_buckets: 100
+                            range: [0.7, 1.3]
+                            operation: scaling
+                            distribution: uniform
+                        restitution: 
+                            num_buckets: 100
+                            range: [0.0, 0.3]
+                            operation: additive
+                            distribution: uniform
+    sim: 
+        substeps: 2
+        dt: 0.016666666666666666
+        up_axis: z
+        use_gpu_pipeline: True
+        num_client_threads: 8
+        gravity: [0.0, 0.0, -9.81]
+        physx: 
+            num_threads: 6
+            solver_type: 1
+            num_position_iterations: 8
+            num_velocity_iterations: 0
+            max_gpu_contact_pairs: 8388608
+            num_subscenes: 4
+            contact_offset: 0.002
+            rest_offset: 0.0
+            bounce_threshold_velocity: 0.2
+            max_depenetration_velocity: 1000.0
+            default_buffer_size_multiplier: 25.0
+            contact_collection: 0
+train: 
+    params: 
+        seed: 0
+        algo: 
+            name: a2c_continuous
+        model: 
+            name: continuous_a2c_logstd
+        network: 
+            name: actor_critic
+            separate: False
+            space: 
+                continuous: 
+                    mu_activation: None
+                    sigma_activation: None
+                    mu_init: 
+                        name: default
+                    sigma_init: 
+                        name: const_initializer
+                        val: 0
+                    fixed_sigma: coef_cond
+            mlp: 
+                units: [1024, 1024, 512, 512]
+                activation: elu
+                d2rl: False
+                initializer: 
+                    name: default
+                regularizer: 
+                    name: None
+            rnn: 
+                name: lstm
+                units: 1024
+                layers: 1
+                before_mlp: True
+                layer_norm: True
+        load_checkpoint: True
+        load_path: runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+        config: 
+            name: 53_play_v41_2250_L1.0
+            device_name: cuda:0
+            env_name: rlgpu
+            multi_gpu: False
+            ppo: True
+            mixed_precision: True
+            normalize_input: True
+            normalize_value: True
+            normalize_advantage: True
+            reward_shaper: 
+                scale_value: 0.01
+            num_actors: 384
+            gamma: 0.99
+            tau: 0.95
+            learning_rate: 5e-05
+            lr_schedule: adaptive
+            schedule_type: standard
+            kl_threshold: 0.016
+            score_to_win: 1000000
+            max_epochs: 300
+            max_frames: 100000000000000
+            save_best_after: 100
+            save_frequency: 200
+            print_stats: True
+            grad_norm: 1.0
+            entropy_coef: 0.0
+            truncate_grads: True
+            e_clip: 0.1
+            minibatch_size: 6144
+            mini_epochs: 2
+            critic_coef: 4.0
+            clip_value: True
+            horizon_length: 16
+            seq_length: 16
+            bounds_loss_coef: 0.0001
+            defer_summaries_sec: 240
+            summaries_interval_sec_min: 60
+            summaries_interval_sec_max: 300
+            good_reset_boundary: 0
+            use_others_experience: lf
+            off_policy_ratio: 1.0
+            expl_type: mixed_expl_learn_param
+            expl_reward_coef_embd_size: 32
+            expl_reward_coef_scale: 0.005
+            expl_reward_type: entropy
+            expl_coef_block_size: 64
+            player: 
+                deterministic: True
+                games_num: 1000000
+                print_stats: False
+            central_value_config: 
+                minibatch_size: 6144
+                mini_epochs: 2
+                learning_rate: 0.0001
+                kl_threshold: 0.016
+                clip_value: True
+                normalize_input: True
+                truncate_grads: True
+                network: 
+                    name: actor_critic
+                    central_value: True
+                    mlp: 
+                        units: [1024, 1024, 512, 512]
+                        activation: elu
+                        d2rl: False
+                        initializer: 
+                            name: default
+                        regularizer: 
+                            name: None
+            expl_reward_coef: 0.0
+            device: cuda:0
+pbt: 
+    enabled: False
+task_name: SimToolRealTrajectoryTimed
+experiment: 53_play_v41_2250_L1.0
+num_envs: 384
+seed: 0
+torch_deterministic: False
+max_iterations: 
+physics_engine: physx
+pipeline: gpu
+sim_device: cuda:0
+rl_device: cuda:0
+graphics_device_id: 0
+num_threads: 4
+solver_type: 1
+num_subscenes: 4
+test: True
+checkpoint: runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth
+checkpoint_yaml: 
+sigma: 
+multi_gpu: False
+wandb_activate: False
+wandb_group: FINETUNING_1x
+wandb_name: 53_play_v41_2250_L1.0
+wandb_entity: kk837
+wandb_project: LATEST
+wandb_tags: []
+wandb_logcode_dir: 
+capture_video: False
+capture_video_freq: 1464
+capture_video_len: 100
+force_render: False
+headless: True
+wandb_notes: 
+full_experiment_name: 53_play_v41_2250_L1.0
+Setting seed: 0
+Using rl_device: cuda:0
+Using sim_device: cuda:0
+{'name': '53_play_v41_2250_L1.0', 'device_name': 'cuda:0', 'env_name': 'rlgpu', 'multi_gpu': False, 'ppo': True, 'mixed_precision': True, 'normalize_input': True, 'normalize_value': True, 'normalize_advantage': True, 'reward_shaper': {'scale_value': 0.01}, 'num_actors': 384, 'gamma': 0.99, 'tau': 0.95, 'learning_rate': 5e-05, 'lr_schedule': 'adaptive', 'schedule_type': 'standard', 'kl_threshold': 0.016, 'score_to_win': 1000000, 'max_epochs': 300, 'max_frames': 100000000000000, 'save_best_after': 100, 'save_frequency': 200, 'print_stats': True, 'grad_norm': 1.0, 'entropy_coef': 0.0, 'truncate_grads': True, 'e_clip': 0.1, 'minibatch_size': 6144, 'mini_epochs': 2, 'critic_coef': 4.0, 'clip_value': True, 'horizon_length': 16, 'seq_length': 16, 'bounds_loss_coef': 0.0001, 'defer_summaries_sec': 240, 'summaries_interval_sec_min': 60, 'summaries_interval_sec_max': 300, 'good_reset_boundary': 0, 'use_others_experience': 'lf', 'off_policy_ratio': 1.0, 'expl_type': 'mixed_expl_learn_param', 'expl_reward_coef_embd_size': 32, 'expl_reward_coef_scale': 0.005, 'expl_reward_type': 'entropy', 'expl_coef_block_size': 64, 'player': {'deterministic': True, 'games_num': 1000000, 'print_stats': False}, 'central_value_config': {'minibatch_size': 6144, 'mini_epochs': 2, 'learning_rate': 0.0001, 'kl_threshold': 0.016, 'clip_value': True, 'normalize_input': True, 'truncate_grads': True, 'network': {'name': 'actor_critic', 'central_value': True, 'mlp': {'units': [1024, 1024, 512, 512], 'activation': 'elu', 'd2rl': False, 'initializer': {'name': 'default'}, 'regularizer': {'name': 'None'}}}}, 'expl_reward_coef': 0.0, 'device': 'cuda:0', 'population_based_training': False, 'pbt_idx': None, 'full_experiment_name': '53_play_v41_2250_L1.0'}
+self.seed = 0
+Started to play
+[BasePlayer] Creating regular env:  rlgpu
+Obs type: full_state
+.venv/lib/python3.8/site-packages/gym/spaces/box.py:84: UserWarning: [33mWARN: Box bound precision lowered by casting to float32[0m
+  logger.warn(f"Box bound precision lowered by casting to {self.dtype}")
+[Warning] [carb.gym.plugin] useGpuPipeline is set, forcing GPU PhysX
+[Warning] [carb.gym.plugin] useGpu is set, forcing single scene (0 subscenes)
+Not connected to PVD
++++ Using GPU PhysX
+Physics Engine: PhysX
+Physics Device: cuda:0
+GPU Pipeline: enabled
+isaacgymenvs/tasks/simtoolreal/env.py:1839: DeprecationWarning: an integer is required (got type isaacgym._bindings.linux-x86_64.gym_38.DofDriveMode).  Implicit conversion to integers using __int__ is deprecated, and may be removed in a future version of Python.
+  asset_options.default_dof_drive_mode = gymapi.DOF_MODE_POS
+Loading asset urdf/kuka_sharpa_description/iiwa14_left_sharpa_adjusted_restricted.urdf from isaacgymenvs/tasks/simtoolreal/../../../assets
+Loaded asset <isaacgym._bindings.linux-x86_64.gym_38.Asset object at 0x15281cc6cc70>
+Robot num rigid bodies: 30
+Robot rigid bodies: ['iiwa14_link_0', 'iiwa14_link_1', 'iiwa14_link_2', 'iiwa14_link_3', 'iiwa14_link_4', 'iiwa14_link_5', 'iiwa14_link_6', 'iiwa14_link_7', 'left_thumb_CMC_VL', 'left_thumb_MC', 'left_thumb_MCP_VL', 'left_thumb_PP', 'left_thumb_DP', 'left_index_MCP_VL', 'left_index_PP', 'left_index_MP', 'left_index_DP', 'left_middle_MCP_VL', 'left_middle_PP', 'left_middle_MP', 'left_middle_DP', 'left_ring_MCP_VL', 'left_ring_PP', 'left_ring_MP', 'left_ring_DP', 'left_pinky_MC', 'left_pinky_MCP_VL', 'left_pinky_PP', 'left_pinky_MP', 'left_pinky_DP']
+rb_names = ['iiwa14_link_0', 'iiwa14_link_1', 'iiwa14_link_2', 'iiwa14_link_3', 'iiwa14_link_4', 'iiwa14_link_5', 'iiwa14_link_6', 'iiwa14_link_7', 'left_thumb_CMC_VL', 'left_thumb_MC', 'left_thumb_MCP_VL', 'left_thumb_PP', 'left_thumb_DP', 'left_index_MCP_VL', 'left_index_PP', 'left_index_MP', 'left_index_DP', 'left_middle_MCP_VL', 'left_middle_PP', 'left_middle_MP', 'left_middle_DP', 'left_ring_MCP_VL', 'left_ring_PP', 'left_ring_MP', 'left_ring_DP', 'left_pinky_MC', 'left_pinky_MCP_VL', 'left_pinky_PP', 'left_pinky_MP', 'left_pinky_DP']
+Robot joint names: ['iiwa14_joint_1', 'iiwa14_joint_2', 'iiwa14_joint_3', 'iiwa14_joint_4', 'iiwa14_joint_5', 'iiwa14_joint_6', 'iiwa14_joint_7', 'left_1_thumb_CMC_FE', 'left_thumb_CMC_AA', 'left_thumb_MCP_FE', 'left_thumb_MCP_AA', 'left_thumb_IP', 'left_2_index_MCP_FE', 'left_index_MCP_AA', 'left_index_PIP', 'left_index_DIP', 'left_3_middle_MCP_FE', 'left_middle_MCP_AA', 'left_middle_PIP', 'left_middle_DIP', 'left_4_ring_MCP_FE', 'left_ring_MCP_AA', 'left_ring_PIP', 'left_ring_DIP', 'left_5_pinky_CMC', 'left_pinky_MCP_FE', 'left_pinky_MCP_AA', 'left_pinky_PIP', 'left_pinky_DIP']
+[Error] [carb.gym.plugin] SetCameraLocation: Error: could not find camera with handle -1 in environment 0
+Initializing _tyler_curriculum_scale to 0.0
+[velocity] enabled=True goal_prob=0.5 level=0.00 head offset mean 0.098 m (min 0.000, max 0.178); types ['brush', 'eraser', 'hammer', 'marker', 'screwdriver', 'spatula']; target volume [-0.3499999940395355, -0.10000000894069672, 0.6800000667572021] .. [0.3499999940395355, 0.20000000298023224, 1.0499999523162842]
+[trajectory] motion block prob 0.6, level 1.00, k_max 192, enabled True, velocity window 3 steps, dense velocity penalty 6.0 (cap 1.5), preview offsets [3, 7]
+[trajectory] TIME-INDEXED: preview steps [6, 15, 30], wPos 5.0, wVel 5.0, omega penalty 0.0, curriculum min samples 100000 moving steps, ranges {'sigma_pos': [0.05, 0.01], 'sigma_v': [0.5, 0.15], 'eps_kp': [0.06, 0.01], 'eps_v': [0.4, 0.15]}
+[trajectory] SCHEDULED curriculum: L_max 1.00 -> 1 over 22400 control steps, lost brake 0.25, static guard 0.5, check every 160 steps; mix levels False (grid 0.1), hard blocks: level >= 0.6
+{'observation_space': Box(-inf, inf, (194,), float32), 'action_space': Box(-1.0, 1.0, (29,), float32), 'agents': 1, 'value_size': 1}
+build mlp: 1024
+RunningMeanStd:  (1,)
+RunningMeanStd:  (194,)
+=> loading checkpoint 'runs/52_v41_a100/nn/last_52_v41_a100_ep_2250_rew_15055.737.pth'
+Loaded env state value success_tolerance:0.01
+Skipping loading env state value prev_episode_successes because of shape mismatch
+Skipping loading env state value prev_episode_true_objective because of shape mismatch
+Skipping loading env state value dof_state because of shape mismatch
+Skipping loading env state value root_state_tensor because of shape mismatch
+Skipping loading env state value rigid_body_states because of shape mismatch
+Skipping loading env state value successes because of shape mismatch
+Skipping loading env state value true_objective because of shape mismatch
+Skipping loading env state value near_goal_steps because of shape mismatch
+Skipping loading env state value lifted_object because of shape mismatch
+Skipping loading env state value closest_keypoint_max_dist because of shape mismatch
+Skipping loading env state value closest_keypoint_max_dist_fixed_size because of shape mismatch
+Skipping loading env state value closest_fingertip_dist because of shape mismatch
+Skipping loading env state value furthest_hand_dist because of shape mismatch
+Skipping loading env state value prev_targets because of shape mismatch
+Skipping loading env state value cur_targets because of shape mismatch
+Skipping loading env state value reset_buf because of shape mismatch
+Skipping loading env state value progress_buf because of shape mismatch
+Skipping loading env state value reset_goal_buf because of shape mismatch
+Skipping loading env state value obj_keypoint_pos because of shape mismatch
+Skipping loading env state value goal_keypoint_pos because of shape mismatch
+Skipping loading env state value obj_keypoint_pos_fixed_size because of shape mismatch
+Skipping loading env state value goal_keypoint_pos_fixed_size because of shape mismatch
+Loaded env state value last_curriculum_update:36000
+Skipping loading env state value rb_forces because of shape mismatch
+Skipping loading env state value rb_torques because of shape mismatch
+Skipping loading env state value random_force_prob because of shape mismatch
+Skipping loading env state value random_torque_prob because of shape mismatch
+Skipping loading env state value random_lin_vel_impulse_prob because of shape mismatch
+Skipping loading env state value random_ang_vel_impulse_prob because of shape mismatch
+Skipping loading env state value goal_states because of shape mismatch
+Skipping loading env state value goal_init_state because of shape mismatch
+Skipping loading env state value object_init_state because of shape mismatch
+Skipping loading env state value prev_total_episode_closest_keypoint_max_dist because of shape mismatch
+Skipping loading env state value total_episode_closest_keypoint_max_dist because of shape mismatch
+Skipping loading env state value prev_episode_closest_keypoint_max_dist because of shape mismatch
+Loaded env state value frame_since_restart:36000
+Success tolerance value after loading from checkpoint: 0.01
+Step 0 of 27000
+[trajectory] step 400 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.50 | d 2.5 cm q_pos 0.25 q_v 0.28 |dv|/|v_ref| 0.37 v_par 0.59 v_perp 0.28 lag +0.1 cm lateral 1.0 cm | speed head/ref 0.11/0.12 CV 0.94 | arm |a| 0.49 sat 0.19 | omega 1.33 rad/s v_perp trans/rot 0.29/0.25 | cruise slope 0.54 corr 0.29 (n 3309) ref->head slow 0.21->0.19 fast 0.32->0.29 | static succ 0.98 | blocks 22 done 13 failed 1 chained 0.64 infeasible 0.04 | moving steps 0.60 | track rew/step 2.65 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.062/0.061/0.149 m/s lag +0.7/+0.2/-1.0 cm | mix: block level 1.00 hard share 1.00, hard: track 0.16 lost 0.50 decel |dv| 0.149 m/s braked 0
+Step 500 of 27000
+[trajectory] step 800 (timed) level 1.00 arm x3.45 | track succ 0.16 lost 0.40 | d 2.4 cm q_pos 0.26 q_v 0.29 |dv|/|v_ref| 0.41 v_par 0.51 v_perp 0.31 lag +0.1 cm lateral 1.1 cm | speed head/ref 0.10/0.11 CV 1.07 | arm |a| 0.47 sat 0.18 | omega 1.22 rad/s v_perp trans/rot 0.32/0.28 | cruise slope 0.69 corr 0.30 (n 3618) ref->head slow 0.20->0.13 fast 0.34->0.33 | static succ 0.94 | blocks 15 done 10 failed 2 chained 0.53 infeasible 0.08 | moving steps 0.50 | track rew/step 2.77 | a_max 6.0 | accel/steady/decel share 0.03/0.95/0.02 |dv| 0.065/0.067/0.153 m/s lag +0.5/+0.1/-1.1 cm | mix: block level 1.00 hard share 1.00, hard: track 0.21 lost 0.40 decel |dv| 0.153 m/s braked 0
+Step 1000 of 27000
+[trajectory] step 1200 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.58 | d 2.9 cm q_pos 0.23 q_v 0.25 |dv|/|v_ref| 0.48 v_par 0.57 v_perp 0.36 lag +0.1 cm lateral 1.3 cm | speed head/ref 0.11/0.12 CV 1.11 | arm |a| 0.50 sat 0.20 | omega 1.50 rad/s v_perp trans/rot 0.33/0.32 | cruise slope 0.75 corr 0.32 (n 3799) ref->head slow 0.21->0.21 fast 0.34->0.29 | static succ 0.97 | blocks 19 done 12 failed 1 chained 0.74 infeasible 0.00 | moving steps 0.56 | track rew/step 2.40 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.070/0.079/0.146 m/s lag +0.7/+0.2/-2.3 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.58 decel |dv| 0.146 m/s braked 0
+Step 1500 of 27000
+[trajectory] step 1600 (timed) level 1.00 arm x3.45 | track succ 0.14 lost 0.25 | d 2.7 cm q_pos 0.24 q_v 0.28 |dv|/|v_ref| 0.41 v_par 0.58 v_perp 0.31 lag +0.2 cm lateral 1.2 cm | speed head/ref 0.11/0.11 CV 1.03 | arm |a| 0.48 sat 0.19 | omega 1.38 rad/s v_perp trans/rot 0.31/0.30 | cruise slope 0.43 corr 0.21 (n 3410) ref->head slow 0.21->0.20 fast 0.32->0.25 | static succ 0.96 | blocks 28 done 14 failed 2 chained 0.68 infeasible 0.03 | moving steps 0.48 | track rew/step 2.61 | a_max 6.0 | accel/steady/decel share 0.04/0.95/0.02 |dv| 0.084/0.069/0.115 m/s lag +0.3/+0.2/+0.2 cm | mix: block level 1.00 hard share 1.00, hard: track 0.18 lost 0.25 decel |dv| 0.115 m/s braked 0
+[trajectory] step 2000 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.27 | d 2.5 cm q_pos 0.24 q_v 0.27 |dv|/|v_ref| 0.43 v_par 0.54 v_perp 0.33 lag +0.0 cm lateral 1.2 cm | speed head/ref 0.10/0.11 CV 0.93 | arm |a| 0.48 sat 0.19 | omega 1.39 rad/s v_perp trans/rot 0.29/0.30 | cruise slope 0.67 corr 0.38 (n 3432) ref->head slow 0.21->0.19 fast 0.34->0.28 | static succ 0.98 | blocks 22 done 14 failed 1 chained 0.73 infeasible 0.12 | moving steps 0.51 | track rew/step 2.54 | a_max 6.0 | accel/steady/decel share 0.03/0.96/0.02 |dv| 0.072/0.069/0.106 m/s lag +0.5/+0.1/-1.0 cm | mix: block level 1.00 hard share 1.00, hard: track 0.17 lost 0.27 decel |dv| 0.106 m/s braked 0
+Step 2000 of 27000
+[trajectory] step 2400 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.23 | d 2.7 cm q_pos 0.24 q_v 0.24 |dv|/|v_ref| 0.43 v_par 0.55 v_perp 0.33 lag +0.1 cm lateral 1.1 cm | speed head/ref 0.10/0.12 CV 0.97 | arm |a| 0.50 sat 0.21 | omega 1.32 rad/s v_perp trans/rot 0.32/0.29 | cruise slope 0.52 corr 0.28 (n 3193) ref->head slow 0.21->0.20 fast 0.33->0.26 | static succ 0.94 | blocks 31 done 22 failed 3 chained 0.81 infeasible 0.03 | moving steps 0.51 | track rew/step 2.37 | a_max 6.0 | accel/steady/decel share 0.05/0.92/0.03 |dv| 0.081/0.069/0.148 m/s lag +0.4/+0.1/-0.7 cm | mix: block level 1.00 hard share 1.00, hard: track 0.13 lost 0.23 decel |dv| 0.148 m/s braked 0
+Step 2500 of 27000
+[trajectory] step 2800 (timed) level 1.00 arm x3.45 | track succ 0.10 lost 0.29 | d 2.5 cm q_pos 0.24 q_v 0.25 |dv|/|v_ref| 0.39 v_par 0.54 v_perp 0.30 lag +0.1 cm lateral 1.1 cm | speed head/ref 0.10/0.11 CV 0.88 | arm |a| 0.48 sat 0.19 | omega 1.26 rad/s v_perp trans/rot 0.30/0.27 | cruise slope 0.63 corr 0.30 (n 3820) ref->head slow 0.21->0.17 fast 0.33->0.27 | static succ 0.93 | blocks 31 done 16 failed 3 chained 0.74 infeasible 0.03 | moving steps 0.49 | track rew/step 2.49 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.081/0.063/0.172 m/s lag +0.1/+0.1/-0.5 cm | mix: block level 1.00 hard share 1.00, hard: track 0.13 lost 0.29 decel |dv| 0.172 m/s braked 0
+Prev episode successes: 5.333333492279053, success tolerance: 0.01
+Step 3000 of 27000
+[trajectory] step 3200 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.50 | d 2.9 cm q_pos 0.24 q_v 0.24 |dv|/|v_ref| 0.51 v_par 0.49 v_perp 0.39 lag -0.3 cm lateral 1.3 cm | speed head/ref 0.09/0.11 CV 1.23 | arm |a| 0.49 sat 0.21 | omega 1.51 rad/s v_perp trans/rot 0.34/0.32 | cruise slope 0.54 corr 0.23 (n 3959) ref->head slow 0.21->0.18 fast 0.34->0.24 | static succ 0.95 | blocks 26 done 18 failed 2 chained 0.73 infeasible 0.09 | moving steps 0.55 | track rew/step 2.40 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.076/0.086/0.116 m/s lag +0.2/-0.3/-0.8 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.50 decel |dv| 0.116 m/s braked 0
+Step 3500 of 27000
+[trajectory] step 3600 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.29 | d 2.7 cm q_pos 0.24 q_v 0.26 |dv|/|v_ref| 0.38 v_par 0.55 v_perp 0.28 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.11/0.13 CV 0.87 | arm |a| 0.49 sat 0.21 | omega 1.44 rad/s v_perp trans/rot 0.29/0.27 | cruise slope 0.55 corr 0.23 (n 3466) ref->head slow 0.20->0.18 fast 0.34->0.28 | static succ 0.88 | blocks 24 done 14 failed 5 chained 0.58 infeasible 0.00 | moving steps 0.49 | track rew/step 2.47 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.062/0.066/0.128 m/s lag +0.6/+0.1/-0.9 cm | mix: block level 1.00 hard share 1.00, hard: track 0.16 lost 0.29 decel |dv| 0.128 m/s braked 0
+[trajectory] step 4000 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.31 | d 2.9 cm q_pos 0.24 q_v 0.25 |dv|/|v_ref| 0.46 v_par 0.53 v_perp 0.36 lag -0.1 cm lateral 1.2 cm | speed head/ref 0.10/0.12 CV 1.03 | arm |a| 0.50 sat 0.20 | omega 1.59 rad/s v_perp trans/rot 0.30/0.31 | cruise slope 0.72 corr 0.30 (n 3962) ref->head slow 0.21->0.18 fast 0.33->0.27 | static succ 0.98 | blocks 29 done 21 failed 1 chained 0.79 infeasible 0.00 | moving steps 0.52 | track rew/step 2.44 | a_max 6.0 | accel/steady/decel share 0.03/0.94/0.03 |dv| 0.065/0.077/0.146 m/s lag +0.9/-0.1/-2.1 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.31 decel |dv| 0.146 m/s braked 0
+Step 4000 of 27000
+[trajectory] step 4400 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.29 | d 2.6 cm q_pos 0.25 q_v 0.25 |dv|/|v_ref| 0.48 v_par 0.56 v_perp 0.36 lag +0.2 cm lateral 1.1 cm | speed head/ref 0.11/0.12 CV 1.16 | arm |a| 0.48 sat 0.19 | omega 1.55 rad/s v_perp trans/rot 0.32/0.29 | cruise slope 0.86 corr 0.40 (n 3107) ref->head slow 0.21->0.18 fast 0.34->0.29 | static succ 1.00 | blocks 24 done 17 failed 0 chained 0.75 infeasible 0.04 | moving steps 0.52 | track rew/step 2.50 | a_max 6.0 | accel/steady/decel share 0.03/0.95/0.02 |dv| 0.071/0.081/0.088 m/s lag +0.4/+0.2/-0.0 cm | mix: block level 1.00 hard share 1.00, hard: track 0.17 lost 0.29 decel |dv| 0.088 m/s braked 0
+Step 4500 of 27000
+[trajectory] step 4800 (timed) level 1.00 arm x3.45 | track succ 0.14 lost 0.50 | d 2.6 cm q_pos 0.26 q_v 0.27 |dv|/|v_ref| 0.41 v_par 0.50 v_perp 0.31 lag +0.0 cm lateral 1.0 cm | speed head/ref 0.10/0.11 CV 1.24 | arm |a| 0.49 sat 0.20 | omega 1.28 rad/s v_perp trans/rot 0.32/0.28 | cruise slope 0.66 corr 0.32 (n 3656) ref->head slow 0.20->0.18 fast 0.33->0.27 | static succ 0.87 | blocks 22 done 12 failed 4 chained 0.50 infeasible 0.14 | moving steps 0.50 | track rew/step 2.64 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.03 |dv| 0.063/0.066/0.115 m/s lag +0.5/+0.0/-0.3 cm | mix: block level 1.00 hard share 1.00, hard: track 0.19 lost 0.50 decel |dv| 0.115 m/s braked 0
+Step 5000 of 27000
+[trajectory] step 5200 (timed) level 1.00 arm x3.45 | track succ 0.10 lost 0.32 | d 2.8 cm q_pos 0.22 q_v 0.27 |dv|/|v_ref| 0.43 v_par 0.58 v_perp 0.33 lag +0.0 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 0.94 | arm |a| 0.49 sat 0.21 | omega 1.46 rad/s v_perp trans/rot 0.33/0.31 | cruise slope 0.74 corr 0.34 (n 3332) ref->head slow 0.21->0.20 fast 0.32->0.26 | static succ 0.94 | blocks 22 done 10 failed 1 chained 0.64 infeasible 0.08 | moving steps 0.48 | track rew/step 2.44 | a_max 6.0 | accel/steady/decel share 0.03/0.93/0.04 |dv| 0.056/0.072/0.188 m/s lag +0.7/+0.0/-1.1 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.32 decel |dv| 0.188 m/s braked 0
+Step 5500 of 27000
+[trajectory] step 5600 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.48 | d 2.5 cm q_pos 0.25 q_v 0.27 |dv|/|v_ref| 0.41 v_par 0.56 v_perp 0.31 lag -0.0 cm lateral 1.2 cm | speed head/ref 0.10/0.11 CV 1.10 | arm |a| 0.47 sat 0.19 | omega 1.15 rad/s v_perp trans/rot 0.29/0.26 | cruise slope 0.47 corr 0.23 (n 3432) ref->head slow 0.21->0.16 fast 0.34->0.26 | static succ 0.92 | blocks 21 done 13 failed 3 chained 0.76 infeasible 0.07 | moving steps 0.54 | track rew/step 2.57 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.062/0.066/0.145 m/s lag +0.9/-0.0/-1.5 cm | mix: block level 1.00 hard share 1.00, hard: track 0.17 lost 0.48 decel |dv| 0.145 m/s braked 0
+Prev episode successes: 10.768229484558105, success tolerance: 0.01
+[trajectory] step 6000 (timed) level 1.00 arm x3.45 | track succ 0.14 lost 0.44 | d 2.8 cm q_pos 0.25 q_v 0.27 |dv|/|v_ref| 0.45 v_par 0.55 v_perp 0.33 lag +0.1 cm lateral 1.3 cm | speed head/ref 0.10/0.11 CV 1.53 | arm |a| 0.47 sat 0.18 | omega 1.35 rad/s v_perp trans/rot 0.29/0.28 | cruise slope 0.66 corr 0.30 (n 3726) ref->head slow 0.21->0.19 fast 0.33->0.26 | static succ 0.98 | blocks 27 done 13 failed 1 chained 0.67 infeasible 0.14 | moving steps 0.48 | track rew/step 2.59 | a_max 6.0 | accel/steady/decel share 0.03/0.96/0.01 |dv| 0.078/0.076/0.361 m/s lag +0.4/+0.1/-3.5 cm | mix: block level 1.00 hard share 1.00, hard: track 0.19 lost 0.44 decel |dv| 0.361 m/s braked 0
+Step 6000 of 27000
+[trajectory] step 6400 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.52 | d 3.0 cm q_pos 0.23 q_v 0.24 |dv|/|v_ref| 0.46 v_par 0.56 v_perp 0.35 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 0.92 | arm |a| 0.51 sat 0.22 | omega 1.44 rad/s v_perp trans/rot 0.33/0.32 | cruise slope 0.74 corr 0.34 (n 3543) ref->head slow 0.21->0.19 fast 0.32->0.26 | static succ 0.87 | blocks 21 done 16 failed 4 chained 0.76 infeasible 0.00 | moving steps 0.49 | track rew/step 2.35 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.080/0.081/0.160 m/s lag +0.1/+0.1/-0.3 cm | mix: block level 1.00 hard share 1.00, hard: track 0.17 lost 0.52 decel |dv| 0.160 m/s braked 0
+Step 6500 of 27000
+[trajectory] step 6800 (timed) level 1.00 arm x3.45 | track succ 0.13 lost 0.42 | d 2.7 cm q_pos 0.23 q_v 0.24 |dv|/|v_ref| 0.43 v_par 0.56 v_perp 0.32 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.12/0.13 CV 0.99 | arm |a| 0.51 sat 0.23 | omega 1.35 rad/s v_perp trans/rot 0.31/0.31 | cruise slope 0.64 corr 0.35 (n 3166) ref->head slow 0.21->0.20 fast 0.33->0.29 | static succ 0.92 | blocks 19 done 10 failed 3 chained 0.47 infeasible 0.00 | moving steps 0.51 | track rew/step 2.37 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.073/0.072/0.133 m/s lag +0.6/+0.1/-0.7 cm | mix: block level 1.00 hard share 1.00, hard: track 0.16 lost 0.42 decel |dv| 0.133 m/s braked 0
+Step 7000 of 27000
+[trajectory] step 7200 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.42 | d 2.7 cm q_pos 0.24 q_v 0.25 |dv|/|v_ref| 0.42 v_par 0.53 v_perp 0.32 lag +0.0 cm lateral 1.2 cm | speed head/ref 0.10/0.11 CV 0.96 | arm |a| 0.50 sat 0.21 | omega 1.35 rad/s v_perp trans/rot 0.30/0.29 | cruise slope 0.65 corr 0.29 (n 3346) ref->head slow 0.21->0.20 fast 0.33->0.29 | static succ 0.97 | blocks 24 done 17 failed 0 chained 0.75 infeasible 0.04 | moving steps 0.49 | track rew/step 2.47 | a_max 6.0 | accel/steady/decel share 0.04/0.95/0.01 |dv| 0.081/0.069/0.156 m/s lag +0.4/+0.0/-0.2 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.42 decel |dv| 0.156 m/s braked 0
+Step 7500 of 27000
+[trajectory] step 7600 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.46 | d 3.1 cm q_pos 0.22 q_v 0.24 |dv|/|v_ref| 0.45 v_par 0.55 v_perp 0.35 lag +0.1 cm lateral 1.4 cm | speed head/ref 0.11/0.13 CV 1.04 | arm |a| 0.50 sat 0.21 | omega 1.40 rad/s v_perp trans/rot 0.34/0.30 | cruise slope 0.83 corr 0.36 (n 3240) ref->head slow 0.21->0.17 fast 0.32->0.27 | static succ 0.91 | blocks 24 done 8 failed 4 chained 0.62 infeasible 0.00 | moving steps 0.50 | track rew/step 2.33 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.074/0.079/0.109 m/s lag +0.3/+0.0/+0.3 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.46 decel |dv| 0.109 m/s braked 0
+[trajectory] step 8000 (timed) level 1.00 arm x3.45 | track succ 0.10 lost 0.32 | d 2.8 cm q_pos 0.22 q_v 0.24 |dv|/|v_ref| 0.43 v_par 0.60 v_perp 0.32 lag +0.0 cm lateral 1.3 cm | speed head/ref 0.12/0.12 CV 0.89 | arm |a| 0.53 sat 0.23 | omega 1.41 rad/s v_perp trans/rot 0.32/0.29 | cruise slope 0.78 corr 0.38 (n 3838) ref->head slow 0.21->0.19 fast 0.33->0.30 | static succ 0.86 | blocks 22 done 13 failed 5 chained 0.68 infeasible 0.05 | moving steps 0.48 | track rew/step 2.30 | a_max 6.0 | accel/steady/decel share 0.05/0.93/0.02 |dv| 0.081/0.070/0.102 m/s lag +0.4/+0.0/-1.1 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.32 decel |dv| 0.102 m/s braked 0
+Step 8000 of 27000
+[trajectory] step 8400 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.26 | d 2.5 cm q_pos 0.25 q_v 0.24 |dv|/|v_ref| 0.44 v_par 0.54 v_perp 0.33 lag +0.0 cm lateral 1.1 cm | speed head/ref 0.10/0.11 CV 0.99 | arm |a| 0.49 sat 0.20 | omega 1.36 rad/s v_perp trans/rot 0.33/0.29 | cruise slope 0.71 corr 0.35 (n 3734) ref->head slow 0.21->0.21 fast 0.34->0.30 | static succ 0.96 | blocks 23 done 16 failed 3 chained 0.78 infeasible 0.09 | moving steps 0.48 | track rew/step 2.44 | a_max 6.0 | accel/steady/decel share 0.03/0.94/0.03 |dv| 0.064/0.068/0.173 m/s lag +0.3/+0.0/-0.3 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.26 decel |dv| 0.173 m/s braked 0
+Step 8500 of 27000
+[trajectory] step 8800 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.52 | d 2.7 cm q_pos 0.22 q_v 0.26 |dv|/|v_ref| 0.47 v_par 0.60 v_perp 0.35 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.12/0.12 CV 1.35 | arm |a| 0.49 sat 0.20 | omega 1.44 rad/s v_perp trans/rot 0.32/0.32 | cruise slope 0.54 corr 0.26 (n 3231) ref->head slow 0.21->0.17 fast 0.34->0.31 | static succ 0.85 | blocks 23 done 11 failed 3 chained 0.57 infeasible 0.10 | moving steps 0.53 | track rew/step 2.38 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.063/0.074/0.180 m/s lag +0.8/+0.1/-0.5 cm | mix: block level 1.00 hard share 1.00, hard: track 0.13 lost 0.52 decel |dv| 0.180 m/s braked 0
+Prev episode successes: 15.078125, success tolerance: 0.01
+Step 9000 of 27000
+[trajectory] step 9200 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.30 | d 2.7 cm q_pos 0.24 q_v 0.25 |dv|/|v_ref| 0.42 v_par 0.53 v_perp 0.32 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 1.03 | arm |a| 0.49 sat 0.21 | omega 1.38 rad/s v_perp trans/rot 0.30/0.30 | cruise slope 0.56 corr 0.27 (n 3789) ref->head slow 0.21->0.19 fast 0.33->0.28 | static succ 0.89 | blocks 30 done 10 failed 5 chained 0.53 infeasible 0.07 | moving steps 0.51 | track rew/step 2.43 | a_max 6.0 | accel/steady/decel share 0.05/0.92/0.03 |dv| 0.062/0.071/0.108 m/s lag +0.3/+0.1/-0.6 cm | mix: block level 1.00 hard share 1.00, hard: track 0.16 lost 0.30 decel |dv| 0.108 m/s braked 0
+Step 9500 of 27000
+[trajectory] step 9600 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.33 | d 2.7 cm q_pos 0.22 q_v 0.25 |dv|/|v_ref| 0.41 v_par 0.54 v_perp 0.31 lag -0.0 cm lateral 1.3 cm | speed head/ref 0.10/0.12 CV 0.96 | arm |a| 0.51 sat 0.21 | omega 1.35 rad/s v_perp trans/rot 0.32/0.30 | cruise slope 0.74 corr 0.36 (n 3100) ref->head slow 0.21->0.20 fast 0.33->0.27 | static succ 0.95 | blocks 27 done 11 failed 2 chained 0.63 infeasible 0.00 | moving steps 0.51 | track rew/step 2.34 | a_max 6.0 | accel/steady/decel share 0.03/0.94/0.02 |dv| 0.065/0.070/0.099 m/s lag +0.3/-0.0/-0.2 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.33 decel |dv| 0.099 m/s braked 0
+[trajectory] step 10000 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.25 | d 2.7 cm q_pos 0.23 q_v 0.26 |dv|/|v_ref| 0.45 v_par 0.53 v_perp 0.34 lag +0.0 cm lateral 1.2 cm | speed head/ref 0.10/0.11 CV 1.13 | arm |a| 0.48 sat 0.20 | omega 1.28 rad/s v_perp trans/rot 0.33/0.29 | cruise slope 0.50 corr 0.25 (n 3364) ref->head slow 0.21->0.20 fast 0.33->0.27 | static succ 0.82 | blocks 24 done 17 failed 6 chained 0.67 infeasible 0.16 | moving steps 0.51 | track rew/step 2.46 | a_max 6.0 | accel/steady/decel share 0.05/0.93/0.02 |dv| 0.065/0.072/0.135 m/s lag +0.6/+0.0/-1.0 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.25 decel |dv| 0.135 m/s braked 0
+Step 10000 of 27000
+[trajectory] step 10400 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.14 | d 2.7 cm q_pos 0.23 q_v 0.25 |dv|/|v_ref| 0.41 v_par 0.57 v_perp 0.30 lag -0.1 cm lateral 1.1 cm | speed head/ref 0.11/0.13 CV 0.90 | arm |a| 0.50 sat 0.21 | omega 1.48 rad/s v_perp trans/rot 0.30/0.28 | cruise slope 0.57 corr 0.28 (n 3732) ref->head slow 0.21->0.14 fast 0.33->0.27 | static succ 0.89 | blocks 21 done 12 failed 5 chained 0.71 infeasible 0.14 | moving steps 0.48 | track rew/step 2.42 | a_max 6.0 | accel/steady/decel share 0.04/0.94/0.02 |dv| 0.076/0.073/0.120 m/s lag +0.5/-0.1/-0.7 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.14 decel |dv| 0.120 m/s braked 0
+Step 10500 of 27000
+[trajectory] step 10800 (timed) level 1.00 arm x3.45 | track succ 0.10 lost 0.35 | d 2.6 cm q_pos 0.22 q_v 0.25 |dv|/|v_ref| 0.42 v_par 0.62 v_perp 0.31 lag -0.0 cm lateral 1.2 cm | speed head/ref 0.13/0.13 CV 0.87 | arm |a| 0.51 sat 0.22 | omega 1.38 rad/s v_perp trans/rot 0.31/0.29 | cruise slope 0.74 corr 0.36 (n 3278) ref->head slow 0.21->0.21 fast 0.33->0.28 | static succ 0.98 | blocks 23 done 16 failed 1 chained 0.78 infeasible 0.06 | moving steps 0.48 | track rew/step 2.34 | a_max 6.0 | accel/steady/decel share 0.03/0.95/0.02 |dv| 0.072/0.073/0.099 m/s lag +0.7/-0.0/-1.0 cm | mix: block level 1.00 hard share 1.00, hard: track 0.13 lost 0.35 decel |dv| 0.099 m/s braked 0
+Step 11000 of 27000
+[trajectory] step 11200 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.36 | d 2.6 cm q_pos 0.24 q_v 0.26 |dv|/|v_ref| 0.43 v_par 0.49 v_perp 0.32 lag +0.2 cm lateral 1.2 cm | speed head/ref 0.10/0.11 CV 1.06 | arm |a| 0.49 sat 0.20 | omega 1.28 rad/s v_perp trans/rot 0.30/0.28 | cruise slope 0.75 corr 0.38 (n 3036) ref->head slow 0.21->0.17 fast 0.34->0.29 | static succ 0.98 | blocks 25 done 19 failed 1 chained 0.76 infeasible 0.03 | moving steps 0.47 | track rew/step 2.49 | a_max 6.0 | accel/steady/decel share 0.03/0.95/0.02 |dv| 0.069/0.068/0.139 m/s lag +0.6/+0.2/-0.2 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.36 decel |dv| 0.139 m/s braked 0
+Step 11500 of 27000
+[trajectory] step 11600 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.23 | d 2.6 cm q_pos 0.23 q_v 0.25 |dv|/|v_ref| 0.45 v_par 0.57 v_perp 0.34 lag +0.2 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 0.96 | arm |a| 0.51 sat 0.21 | omega 1.40 rad/s v_perp trans/rot 0.31/0.30 | cruise slope 0.72 corr 0.31 (n 3841) ref->head slow 0.21->0.20 fast 0.33->0.30 | static succ 1.00 | blocks 31 done 18 failed 0 chained 0.65 infeasible 0.00 | moving steps 0.52 | track rew/step 2.39 | a_max 6.0 | accel/steady/decel share 0.04/0.93/0.03 |dv| 0.064/0.070/0.148 m/s lag +0.5/+0.2/-0.8 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.23 decel |dv| 0.148 m/s braked 0
+Prev episode successes: 13.8984375, success tolerance: 0.01
+[trajectory] step 12000 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.42 | d 3.0 cm q_pos 0.22 q_v 0.25 |dv|/|v_ref| 0.47 v_par 0.56 v_perp 0.33 lag +0.1 cm lateral 1.3 cm | speed head/ref 0.11/0.12 CV 1.22 | arm |a| 0.49 sat 0.21 | omega 1.50 rad/s v_perp trans/rot 0.33/0.32 | cruise slope 0.66 corr 0.30 (n 3355) ref->head slow 0.21->0.21 fast 0.33->0.25 | static succ 0.96 | blocks 24 done 19 failed 2 chained 0.58 infeasible 0.12 | moving steps 0.48 | track rew/step 2.35 | a_max 6.0 | accel/steady/decel share 0.03/0.94/0.03 |dv| 0.087/0.077/0.099 m/s lag +0.6/+0.0/+0.4 cm | mix: block level 1.00 hard share 1.00, hard: track 0.15 lost 0.42 decel |dv| 0.099 m/s braked 0
+Step 12000 of 27000
+[trajectory] step 12400 (timed) level 1.00 arm x3.45 | track succ 0.11 lost 0.52 | d 2.8 cm q_pos 0.23 q_v 0.26 |dv|/|v_ref| 0.40 v_par 0.53 v_perp 0.31 lag +0.1 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 0.91 | arm |a| 0.49 sat 0.20 | omega 1.28 rad/s v_perp trans/rot 0.31/0.28 | cruise slope 0.82 corr 0.39 (n 3203) ref->head slow 0.20->0.16 fast 0.33->0.30 | static succ 0.96 | blocks 21 done 14 failed 1 chained 0.62 infeasible 0.04 | moving steps 0.50 | track rew/step 2.45 | a_max 6.0 | accel/steady/decel share 0.02/0.96/0.02 |dv| 0.062/0.071/0.105 m/s lag +0.4/+0.1/-0.7 cm | mix: block level 1.00 hard share 1.00, hard: track 0.14 lost 0.52 decel |dv| 0.105 m/s braked 0
+Step 12500 of 27000
+[trajectory] step 12800 (timed) level 1.00 arm x3.45 | track succ 0.12 lost 0.45 | d 2.8 cm q_pos 0.23 q_v 0.26 |dv|/|v_ref| 0.45 v_par 0.56 v_perp 0.34 lag +0.2 cm lateral 1.3 cm | speed head/ref 0.11/0.13 CV 1.27 | arm |a| 0.49 sat 0.21 | omega 1.58 rad/s v_perp trans/rot 0.31/0.31 | cruise slope 0.53 corr 0.29 (n 3841) ref->head slow 0.20->0.19 fast 0.34->0.29 | static succ 0.93 | blocks 22 done 10 failed 2 chained 0.64 infeasible 0.09 | moving steps 0.49 | track rew/step 2.43 | a_max 6.0 | accel/steady/decel share 0.05/0.92/0.03 |dv| 0.116/0.079/0.102 m/s lag +0.6/+0.2/-0.8 cm | mix: block level 1.00 hard share 1.00, hard: track 0.16 lost 0.45 decel |dv| 0.102 m/s braked 0
+Step 13000 of 27000
+[trajectory] step 13200 (timed) level 1.00 arm x3.45 | track succ 0.10 lost 0.31 | d 2.6 cm q_pos 0.23 q_v 0.25 |dv|/|v_ref| 0.42 v_par 0.56 v_perp 0.33 lag +0.0 cm lateral 1.2 cm | speed head/ref 0.11/0.12 CV 0.96 | arm |a| 0.49 sat 0.20 | omega 1.45 rad/s v_perp trans/rot 0.30/0.30 | cruise slope 0.50 corr 0.29 (n 3612) ref->head slow 0.21->0.19 fast 0.33->0.29 | static succ 0.87 | blocks 26 done 19 failed 4 chained 0.69 infeasible 0.07 | moving steps 0.52 | track rew/step 2.39 | a_max 6.0 | accel/steady/decel share 0.02/0.95/0.03 |dv| 0.067/0.065/0.142 m/s lag +0.7/+0.0/-0.4 cm | mix: block level 1.00 hard share 1.00, hard: track 0.13 lost 0.31 decel |dv| 0.142 m/s braked 0
+Step 13500 of 27000
+[trajectory] step 13600 (timed) level 1.00 arm x3.45 | track succ 0.14 lost 0.31 | d 2.9 cm q_pos 0.24 q_v 0.25 |dv|/|v_ref| 0.45 v_par 0.47 v_perp 0.33 lag -0.1 cm lateral 1.3 cm | speed head/ref 0.10/0.11 CV 1.25 | arm |a| 0.49 sat 0.20 | omega 1.45 rad/s v_perp trans/rot 0.31/0.32 | cruise slope 0.50 corr 0.24 (n 3806) ref->head slow 0.21->0.20 fast 0.34->0.25 | static succ 0.95 | blocks 29 done 15 failed 2 chained 0.62 infeasible 0.03 | moving steps 0.52 | track rew/step 2.47 | a_max 6.0 | accel/steady/decel share 0.02/0.95/0.03 |dv| 0.082/0.076/0.151 m/s lag +0.5/-0.2/+0.5 cm | mix: block level 1.00 hard share 1.00, hard: track 0.18 lost 0.31 decel |dv| 0.151 m/s braked 0
+[2026-11-30T11:46:49.016] error: *** JOB 24330830 ON gpu-b11-6 CANCELLED AT 2026-11-30T11:46:49 DUE TO TIME LIMIT ***

@@ -1,4 +1,4 @@
-"""Force-task evaluation, step 2: the strike geometry with the real hammers, without the robot (README section 29).
+"""Force-task evaluation, step 2: the strike geometry with the real hammers, without the robot (devlog section 29).
 
 Each DexToolBench hammer, in the strike orientation of `strike.py` (face down), starts 1 cm above the contact point P
 and moves straight down at v* (free body, gravity off, as the end of a strike's run-in). Under P: the force gauge

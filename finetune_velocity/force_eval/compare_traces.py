@@ -1,4 +1,4 @@
-"""Compare two per-step traces of env 0 (trace_dtb.py and run_strike_eval.py --trace), README section 29.3.
+"""Compare two per-step traces of env 0 (trace_dtb.py and run_strike_eval.py --trace), devlog section 29.3.
 
     python finetune_velocity/force_eval/compare_traces.py <a.json> <b.json>
 """

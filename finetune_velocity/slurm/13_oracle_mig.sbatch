@@ -1,5 +1,5 @@
 #!/bin/bash
-# Actuation-limit test on a MIG slice (README section 32), one job (~1 h 15 min):
+# Actuation-limit test on a MIG slice (devlog section 32), one job (~1 h 15 min):
 #   1. CPU tests of the scripted controller (finetune_velocity/tests/test_oracle.py; stop on failure);
 #   2. deterministic play of v4.1 (epoch 2250) at fixed level 1 on v4.1's blocks, 384 envs, RUNMIN minutes
 #      (start-up included), with the task SimToolRealTrajectoryTimedOracle: 17 groups of envs, group 0 the policy
@@ -36,7 +36,7 @@ timeout ${RUNMIN}m python finetune_velocity/launch_from_pretrained.py --task tim
 grep -E "Traceback|Error" ${OUT} | grep -v SetCameraLocation | head -10
 grep -E "^\[oracle\] (jacobian|[0-9]+ groups)" ${OUT} | head -2
 
-echo "==================== 3. last [oracle] table (cumulative; group 0 = v4.1's own arm, README 28: decel |dv| 0.139)"
+echo "==================== 3. last [oracle] table (cumulative; group 0 = v4.1's own arm, devlog 28: decel |dv| 0.139)"
 N=$(grep -c "^\[oracle\] step" ${OUT})
 echo "${N} tables in ${OUT}"
 grep "^\[oracle\]" ${OUT} | grep -v -E "jacobian|groups over" | tail -19

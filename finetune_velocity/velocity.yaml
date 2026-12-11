@@ -1,10 +1,10 @@
 # Velocity-goal settings, merged into task.env.velocity by launch_from_pretrained.py --task velocity.
 # Every value can be overridden on the command line, e.g. task.env.velocity.velocityGoalProb=0.3
-# Why each value: see README_zh.md (section "改动与理由").
+# Why each value: see finetune_velocity/docs/devlog.md (sections 3 and 10).
 
 velocityGoalProb: 0.5        # fraction of new goals (after the first of an episode) that become velocity goals
 velocityOnFirstGoal: False   # the first goal of an episode (the pick-up) always stays static
-useLeadIn: True              # v2: kept (v2b smoke without it: cos 0.83 -> ~0.1, success 0.45 -> ~0.05; README sec. 11)
+useLeadIn: True              # v2: kept (v2b smoke without it: cos 0.83 -> ~0.1, success 0.45 -> ~0.05; devlog sec. 11)
 denseVelWeight: 3.0          # v2: per strike step denseVelWeight * q_v before the attempt (v1: 0 = off)
 denseVelBudgetFrac: 0.1      # v2: dense reward capped at this fraction of reachGoalBonus (100) per goal
 obsVelScale: 0.5             # m/s per obs unit for v_g, v_head, v_head - v_g (keeps them about in [-1.2, 1.2])

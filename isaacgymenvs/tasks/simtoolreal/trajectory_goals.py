@@ -16,7 +16,7 @@ speed there, so consecutive goals are dynamically consistent by construction (th
 the lead-in moving backwards and sideways because the goal sequence was not).
 
 Geometry ranges are set so that DexToolBench's task trajectories are covered with room to spare (DexToolBench is a
-coverage floor, not the target; finetune_velocity/README section 14).
+coverage floor, not the target; finetune_velocity/docs/devlog.md section 14).
 Conventions as in the env: quaternions xyzw, tool frame origin at the handle center with +x toward the head.
 """
 
@@ -55,10 +55,10 @@ class TrajParams:
     ramp_down: Tuple[float, float] = (0.15, 0.4)  # fraction used to slow down to rest (short = strike-like)
     a_max: float = 3.0  # m/s^2 along the path
     # share of blocks whose speed-up / slow-down ramp (each drawn separately) is the shortest that a_max allows:
-    # abrupt starts and strike-like stops (README section 24). Note: the waypoints are `spacing` apart, so the realised
+    # abrupt starts and strike-like stops (devlog section 24). Note: the waypoints are `spacing` apart, so the realised
     # acceleration is also capped at about v^2 / (2 spacing)
     abrupt_frac: float = 0.0
-    # speed changes inside the motion (v4.2, README section 31): a share change_prob of blocks gets 1..change_max
+    # speed changes inside the motion (v4.2, devlog section 31): a share change_prob of blocks gets 1..change_max
     # events between the speed-up and the slow-down ramp, each in its own equal part of that stretch. An event is a
     # change to a new plateau speed (alternately slow, [change_low, 0.55] x peak, and fast, [0.75, 1] x peak), or
     # (share near_stop_frac) a dip: down to a near-stop speed (near_stop_speed, m/s), on for near_stop_dwell m, then up
@@ -469,7 +469,7 @@ def waypoint_pass(kp_dist: Tensor, head_pos: Tensor, head_vel: Tensor, wp_head: 
 # ----------------------------------------------------------------------------------------------------------------------
 # Head velocity over a short window (v3.1). v3's one-step finite difference (1/60 s) turned millimetre jitter of the
 # held tool into velocity errors of about half the goal speed (fd_vs_analytic 0.48, v_perp 0.52 at 1.2 cm lateral
-# offset), see README section 20.
+# offset), see devlog section 20.
 # ----------------------------------------------------------------------------------------------------------------------
 def push_head_history(hist: Tensor, hist_n: Tensor, pos: Tensor) -> Tuple[Tensor, Tensor]:
     """hist (N, H, 3): hist[:, j] is the head position j control steps ago. hist_n (N,): valid entries (0 after a
@@ -552,7 +552,7 @@ def sliding_goal_fraction(head_pos: Tensor, wp_head: Tensor, prev_head: Tensor, 
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Time-indexed reference (v4, README section 23): the moving part of a block is followed in time, not waypoint by
+# Time-indexed reference (v4, devlog section 23): the moving part of a block is followed in time, not waypoint by
 # waypoint. Event-driven goals paid for rushing (the next goals came sooner); a clock does not.
 # ----------------------------------------------------------------------------------------------------------------------
 def waypoint_times(wp_s: Tensor, wp_vel: Tensor, n_wp: Tensor, v_min: float = 0.02) -> Tensor:
@@ -632,7 +632,7 @@ def velocity_window_centre(hist_n: Tensor, window: int, legacy: bool = False) ->
 
     windowed_velocity averages over the last k_eff = min(hist_n - 1, window) steps, (p_t - p_{t-k}) / (k dt): that is the
     velocity k_eff / 2 steps ago (exactly, for constant acceleration). legacy: the v3.1-v4.2 value 0.5 (window - 1),
-    half a step too recent, which charges a perfect follower a dt / 2 whenever the reference accelerates (README 32.1).
+    half a step too recent, which charges a perfect follower a dt / 2 whenever the reference accelerates (devlog 32.1).
     With no history (k_eff 0) the analytic velocity of now is used: 0."""
     if legacy:
         return torch.full(hist_n.shape, 0.5 * (window - 1), device=hist_n.device)
@@ -642,7 +642,7 @@ def velocity_window_centre(hist_n: Tensor, window: int, legacy: bool = False) ->
 def tracking_kernel(err: Tensor, scale: Tensor, scale_wide: float, wide_share: float) -> Tuple[Tensor, Tensor]:
     """Tracking quality in (0, 1] and its narrow part: (1 - s) exp(-err / scale) + s exp(-err / scale_wide), s =
     wide_share. The narrow kernel's scale follows the block level (down to the success thresholds at level 1); the wide
-    one keeps a slope where the narrow one is flat (v4.3, README section 33). wide_share 0: the narrow kernel alone."""
+    one keeps a slope where the narrow one is flat (v4.3, devlog section 33). wide_share 0: the narrow kernel alone."""
     narrow = torch.exp(-err / scale)
     if wide_share <= 0:
         return narrow, narrow
@@ -650,7 +650,7 @@ def tracking_kernel(err: Tensor, scale: Tensor, scale_wide: float, wide_share: f
 
 
 def phase_window(a_ref: Tensor, is_move: Tensor, since: Tensor, last: Tensor, accel: float, settle_steps: int):
-    """One control step of the v4.2 phase weighting (README section 31), per env.
+    """One control step of the v4.2 phase weighting (devlog section 31), per env.
 
     transient: moving and |a_ref| > accel (the reference accelerates or decelerates along the path).
     since: control steps since the last transient step of the block (0 on one; counts moving steps only; the caller
@@ -667,6 +667,6 @@ def phase_window(a_ref: Tensor, is_move: Tensor, since: Tensor, last: Tensor, ac
 def draw_block_levels(n: int, level_max: float, device, grid: float = 0.1,
                       generator: Optional[torch.Generator] = None) -> Tensor:
     """Difficulty level of each of n new blocks: uniform in [0, level_max], rounded to `grid` (so blocks can be sampled
-    in a few groups, one TrajParams per group) and never above level_max (README section 27)."""
+    in a few groups, one TrajParams per group) and never above level_max (devlog section 27)."""
     u = torch.rand(n, device=device, generator=generator) * level_max
     return (torch.floor(u / grid + 0.5) * grid).clamp(max=level_max)
