@@ -41,7 +41,7 @@ and the code use the names in the second column.
 | `tools/`, `tests/` | analysis helpers; CPU tests |
 | `slurm/` | the job scripts we ran on UMD's Zaratan cluster (account, modules and paths are cluster specific) |
 | `docs/devlog.md` | the full development log: every design decision, run and result, V1 to V5 |
-| `archive/` | configs and job scripts of experiments after V5 (not in the report) |
+| `archive/` | configs, job scripts and test code of experiments after V5 (not in the report) |
 
 ## 1. Install
 

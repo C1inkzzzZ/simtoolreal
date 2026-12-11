@@ -11,7 +11,9 @@
 > - **Paths:** `runs/...`, `logs/...` and `evals/...` are the cluster working copy. The trained checkpoints are on the
 >   GitHub release `Checkpoint` (`python download_velocity_policies.py`), the evaluation results of the report in
 >   `finetune_velocity/results/`. The job scripts `finetune_velocity/slurm/12_...`, `14_...`, `15_...` and the configs
->   `trajectory_v42.yaml`, `trajectory_v43*.yaml` named below now live in `finetune_velocity/archive/`.
+>   `trajectory_v42.yaml`, `trajectory_v43*.yaml` named below now live in `finetune_velocity/archive/`; the
+>   actuation-limit test of section 32 (`oracle_*.py`, `13_oracle_mig.sbatch`, `test_oracle.py` and its analysis
+>   tools) in `finetune_velocity/archive/actuation_limit_test/`.
 > - **Velocity-window timing:** `trajectory.yaml` holds V5's settings exactly, including `timed.legacyVelCentre: true`.
 >   Section 33 made the timing fix (`false`) the default for the later runs; that no longer holds, and the archived
 >   v4.3 configs set it themselves.
